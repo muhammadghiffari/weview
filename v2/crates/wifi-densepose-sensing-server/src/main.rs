@@ -1992,6 +1992,8 @@ pub(crate) fn save_runtime_config(data_dir: &std::path::Path, config: &RuntimeCo
 
 /// Shared application state
 struct AppStateInner {
+    /// WeView: last browser camera hint as (count, confidence, expiry).
+    camera_hint: Option<(usize, f64, std::time::Instant)>,
     latest_update: Option<SensingUpdate>,
     /// ADR-424: latest reading per source and the node-to-zone map.
     source_fusion: source_fusion::FusionState,
@@ -3163,6 +3165,7 @@ impl AppStateInner {
     /// build the training router without the full server boot.
     pub(crate) fn minimal() -> Self {
         AppStateInner {
+            camera_hint: None,
             latest_update: None,
             source_fusion: source_fusion::FusionState::default(),
             rssi_history: VecDeque::new(),
@@ -7107,8 +7110,61 @@ fn update_room_person_count(
         None => fallback_count.unwrap_or(0),
     };
     let count = aggregate_person_count(activity_count, &state.node_states, now).max(1);
-    state.prev_person_count = count;
-    count
+    state.prev_person_count = count; // stays CSI-only
+    let hint = state
+        .camera_hint
+        .filter(|(_, _, expiry)| now < *expiry)
+        .map(|(people, confidence, _)| (people, confidence));
+    apply_camera_hint(count, hint).max(1)
+}
+
+/// WeView: combine the CSI count with a recent `(count, confidence)` camera hint.
+/// Above 0.80 confidence the camera count wins; above 0.50 it is weighted 70/30.
+fn apply_camera_hint(csi_count: usize, hint: Option<(usize, f64)>) -> usize {
+    match hint {
+        Some((camera, confidence)) if confidence > 0.80 => camera,
+        Some((camera, confidence)) if confidence > 0.50 => {
+            (camera as f64 * 0.7 + csi_count as f64 * 0.3).round() as usize
+        }
+        _ => csi_count,
+    }
+}
+
+/// WeView: `POST /api/v1/camera-hint`, a browser-side person count kept for 2 s.
+/// Sits under `/api/v1`, so `RUVIEW_API_TOKEN` protects it when set.
+async fn camera_hint_endpoint(
+    State(state): State<SharedState>,
+    Json(body): Json<serde_json::Value>,
+) -> Json<serde_json::Value> {
+    let people = body.get("person_count").and_then(|v| v.as_u64()).unwrap_or(0).min(3) as usize;
+    let confidence = body
+        .get("confidence")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0);
+    let expiry = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    state.write().await.camera_hint = Some((people, confidence, expiry));
+    Json(serde_json::json!({
+        "success": true,
+        "accepted": { "person_count": people, "confidence": confidence },
+    }))
+}
+
+#[cfg(test)]
+mod camera_hint_tests {
+    use super::apply_camera_hint;
+
+    #[test]
+    fn without_a_confident_hint_the_csi_count_is_unchanged() {
+        assert_eq!(apply_camera_hint(2, None), 2);
+        assert_eq!(apply_camera_hint(2, Some((0, 0.50))), 2);
+    }
+
+    #[test]
+    fn confident_camera_wins_and_medium_confidence_is_weighted() {
+        assert_eq!(apply_camera_hint(1, Some((2, 0.95))), 2);
+        assert_eq!(apply_camera_hint(1, Some((3, 0.60))), 2);
+    }
 }
 
 #[cfg(test)]
@@ -14983,6 +15039,7 @@ async fn main() {
         .map(|p| mediatek_activity::load_activity_state(p))
         .unwrap_or_default();
     let state: SharedState = Arc::new(RwLock::new(AppStateInner {
+        camera_hint: None,
         latest_update: None,
         source_fusion: source_fusion::FusionState::from_env(),
         rssi_history: VecDeque::new(),
@@ -15541,6 +15598,7 @@ async fn main() {
         .route("/api/v1/adaptive/status", get(adaptive_status))
         .route("/api/v1/adaptive/unload", post(adaptive_unload))
         // Field model calibration (eigenvalue-based person counting)
+        .route("/api/v1/camera-hint", post(camera_hint_endpoint))
         .route("/api/v1/calibration/start", post(calibration_start))
         .route("/api/v1/calibration/stop", post(calibration_stop))
         .route(
