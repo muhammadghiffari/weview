@@ -20,12 +20,25 @@ import './nv-onboarding';
 import './nv-ghost-murmur';
 import './nv-help';
 import './nv-home';
+import './nv-camera-fusion';
+import './nv-pose-overlay';
+import { startFusionEngine } from '../store/fusionEngine';
+import type { NvCameraFusion } from './nv-camera-fusion';
 
 export type View = 'home' | 'scene' | 'apps' | 'inspector' | 'witness' | 'ghost-murmur';
 
 @customElement('nv-app')
 export class NvApp extends LitElement {
   @state() private view: View = 'home';
+  @state() private _showCamera = true; // Mount the hidden camera component by default
+
+  override connectedCallback() {
+    super.connectedCallback();
+    startFusionEngine();
+    window.addEventListener('nv-toggle-camera', () => {
+      this._showCamera = !this._showCamera;
+    });
+  }
 
   static styles = css`
     :host {
@@ -113,6 +126,7 @@ export class NvApp extends LitElement {
         <nv-topbar></nv-topbar>
         <nv-sidebar></nv-sidebar>
         <main class="main" id="main-content" tabindex="-1" role="main" aria-label="Main view">
+          ${this._showCamera ? html`<nv-camera-fusion></nv-camera-fusion>` : ''}
           ${this.view === 'home'
             ? html`<nv-home></nv-home>`
             : this.view === 'apps'
@@ -123,7 +137,7 @@ export class NvApp extends LitElement {
                   ? html`<nv-inspector expanded .pinTab=${'signal'}></nv-inspector>`
                   : this.view === 'witness'
                     ? html`<nv-inspector expanded .pinTab=${'witness'}></nv-inspector>`
-                    : html`<nv-scene></nv-scene>`}
+                    : html`<nv-scene></nv-scene><nv-pose-overlay></nv-pose-overlay>`}
         </main>
         <nv-inspector
           .pinTab=${this.view === 'inspector' ? 'signal'

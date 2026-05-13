@@ -2,7 +2,9 @@
 import { LitElement, html, css } from 'lit';
 import { customElement } from 'lit/decorators.js';
 import { effect } from '@preact/signals-core';
-import { fs, fmod, dtMs, noiseEnabled, running, getClient, pushLog } from '../store/appStore';
+import { fs, fmod, dtMs, noiseEnabled, running, getClient, pushLog,
+  fusionMode, cameraActive, cameraConfidence, wifiPersonCount
+} from '../store/appStore';
 
 let configPushTimer: number | null = null;
 function pushConfigDebounced(): void {
@@ -117,11 +119,47 @@ export class NvSidebar extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    effect(() => { fs.value; fmod.value; dtMs.value; noiseEnabled.value; running.value; this.requestUpdate(); });
+    effect(() => {
+      fs.value; fmod.value; dtMs.value; noiseEnabled.value; running.value;
+      fusionMode.value; cameraActive.value; cameraConfidence.value; wifiPersonCount.value;
+      this.requestUpdate();
+    });
   }
 
   override render() {
+    const camOn = cameraActive.value;
+    const mode = fusionMode.value;
+    const camConf = Math.round(cameraConfidence.value * 100);
+
     return html`
+      <div class="panel">
+        <div class="panel-h">Hybrid Fusion <span class="count">${mode.toUpperCase()}</span></div>
+        <div class="panel-help">
+          Auto-selects best pose source. Camera (MediaPipe) used when visible,
+          falling back to WiFi CSI (through walls/dark).
+        </div>
+        <div class="slider-row">
+          <div class="top">
+            <span class="lbl">Camera Assist</span>
+            <span class="val" style="color:var(--accent); cursor:pointer;" @click=${() => this._toggleCamera()}>
+              ${camOn ? 'Turn OFF' : 'Turn ON'}
+            </span>
+          </div>
+        </div>
+        ${camOn ? html`
+          <div class="field-row">
+            <span class="lbl">Camera Confidence</span>
+            <span class="val" style="color:${camConf > 70 ? 'var(--ok)' : camConf > 30 ? 'var(--warn)' : 'var(--ink-3)'}">
+              ${camConf}%
+            </span>
+          </div>
+        ` : ''}
+        <div class="field-row">
+          <span class="lbl">WiFi Target Count</span>
+          <span class="val">${wifiPersonCount.value}</span>
+        </div>
+      </div>
+
       <div class="panel">
         <div class="panel-h">Scene <span class="count">4 sources</span></div>
         <div class="panel-help">
@@ -218,5 +256,14 @@ export class NvSidebar extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  private _toggleCamera() {
+    // If camera component is rendered, its existence manages the stream.
+    // However, the component itself toggles active state.
+    // Since NvCameraFusion auto-starts on mount, we dispatch an event to app layer
+    // to mount/unmount the component, or we can just tell the store we want it off.
+    // For simplicity, we dispatch a global event that nv-app listens to.
+    window.dispatchEvent(new CustomEvent('nv-toggle-camera'));
   }
 }

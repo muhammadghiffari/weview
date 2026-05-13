@@ -61,10 +61,16 @@ export class WsClient implements NvsimClient {
   private fpsLast = performance.now();
   private fpsCount = 0;
 
-  /** @param baseUrl e.g. `http://localhost:7878` */
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
-    this.wsUrl = `${toWsUrl(this.baseUrl)}/ws/stream`;
+    
+    // If user inputs the direct WS sensing URL from the sensing-server
+    if (this.baseUrl.endsWith('/ws/sensing')) {
+      this.wsUrl = this.baseUrl;
+      this.baseUrl = this.baseUrl.replace('ws://', 'http://').replace('/ws/sensing', '');
+    } else {
+      this.wsUrl = `${toWsUrl(this.baseUrl)}/ws/stream`;
+    }
   }
 
   private async json<T>(path: string, init?: RequestInit): Promise<T> {
@@ -78,13 +84,24 @@ export class WsClient implements NvsimClient {
 
   async boot(): Promise<WsBootInfo> {
     if (this.bootInfo) return this.bootInfo;
-    const h = await this.json<HealthBody>('/api/health');
-    this.bootInfo = {
-      buildVersion: h.nvsim_version,
-      frameMagic: h.magic,
-      frameBytes: h.frame_bytes,
-      expectedWitnessHex: h.expected_witness_hex,
-    };
+    try {
+      const h = await this.json<HealthBody>('/api/health');
+      this.bootInfo = {
+        buildVersion: h.nvsim_version,
+        frameMagic: h.magic,
+        frameBytes: h.frame_bytes,
+        expectedWitnessHex: h.expected_witness_hex,
+      };
+    } catch (e) {
+      // If we fail to fetch /api/health, we might be talking to the sensing-server
+      // which does not implement this nvsim endpoint. Mock the boot info.
+      this.bootInfo = {
+        buildVersion: "sensing-server",
+        frameMagic: 0,
+        frameBytes: 0,
+        expectedWitnessHex: "0000",
+      };
+    }
     this.openWs();
     return this.bootInfo;
   }
@@ -110,6 +127,20 @@ export class WsClient implements NvsimClient {
       );
     };
     ws.onmessage = (ev: MessageEvent) => {
+      // 1. Handle JSON string messages (like sensing_update from backend)
+      if (typeof ev.data === 'string') {
+        try {
+          const payload = JSON.parse(ev.data) as Record<string, unknown>;
+          if (payload.type === 'sensing_update') {
+            this.eventSubs.forEach((s) => s({ type: 'sensing_update', data: payload }));
+          }
+        } catch (e) {
+          /* ignore malformed json */
+        }
+        return;
+      }
+
+      // 2. Handle binary frame batches (ArrayBuffer)
       if (!(ev.data instanceof ArrayBuffer)) return;
       const bytes = new Uint8Array(ev.data);
       const frames = parseFrameBatch(bytes);
@@ -130,32 +161,41 @@ export class WsClient implements NvsimClient {
   }
 
   async loadScene(scene: SceneJson): Promise<void> {
+    if (this.bootInfo?.buildVersion === 'sensing-server') return;
     await this.json('/api/scene', { method: 'PUT', body: JSON.stringify(scene) });
   }
   async setConfig(cfg: PipelineConfigJson): Promise<void> {
+    if (this.bootInfo?.buildVersion === 'sensing-server') return;
     await this.json('/api/config', { method: 'PUT', body: JSON.stringify(cfg) });
   }
   async setSeed(seed: bigint): Promise<void> {
+    if (this.bootInfo?.buildVersion === 'sensing-server') return;
     await this.json('/api/seed', {
       method: 'PUT',
       body: JSON.stringify({ seed_hex: '0x' + seed.toString(16).toUpperCase().padStart(16, '0') }),
     });
   }
   async reset(): Promise<void> {
-    await this.json('/api/reset', { method: 'POST' });
+    if (this.bootInfo?.buildVersion !== 'sensing-server') {
+      await this.json('/api/reset', { method: 'POST' });
+    }
     this.running = false;
     this.framesEmitted = 0;
     this.eventSubs.forEach((s) => s({ type: 'state', running: false, t: 0, framesEmitted: 0 }));
   }
   async run(_opts?: RunOpts): Promise<void> {
-    await this.json('/api/run', { method: 'POST' });
+    if (this.bootInfo?.buildVersion !== 'sensing-server') {
+      await this.json('/api/run', { method: 'POST' });
+    }
     this.running = true;
     this.eventSubs.forEach((s) =>
       s({ type: 'state', running: true, t: 0, framesEmitted: this.framesEmitted }),
     );
   }
   async pause(): Promise<void> {
-    await this.json('/api/pause', { method: 'POST' });
+    if (this.bootInfo?.buildVersion !== 'sensing-server') {
+      await this.json('/api/pause', { method: 'POST' });
+    }
     this.running = false;
     this.eventSubs.forEach((s) =>
       s({ type: 'state', running: false, t: 0, framesEmitted: this.framesEmitted }),

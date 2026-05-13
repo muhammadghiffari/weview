@@ -16,6 +16,7 @@ import {
 } from './store/appStore';
 import { APP_RUNTIMES, type AppRuntimeContext } from './store/appRuntimes';
 import { kvGet, kvSet } from './store/persistence';
+import { setBackendUrl, parseWifiPersons } from './store/fusionEngine';
 
 function applyTheme(t: string): void {
   document.documentElement.setAttribute('data-theme', t);
@@ -56,7 +57,14 @@ function applyMotion(reduced: boolean): void {
   if (savedWsUrl) wsUrl.value = savedWsUrl;
   const savedTransport = (await kvGet<'wasm' | 'ws'>('transport')) ?? 'wasm';
   transport.value = savedTransport;
-  effect(() => { void kvSet('wsUrl', wsUrl.value); });
+  effect(() => { 
+    void kvSet('wsUrl', wsUrl.value); 
+    // Extract base URL from WS URL to use for the HTTP POST camera-hint
+    if (wsUrl.value) {
+      const httpUrl = wsUrl.value.replace(/^ws/, 'http').replace(/\/ws\/stream$/, '');
+      setBackendUrl(httpUrl);
+    }
+  });
   effect(() => { void kvSet('transport', transport.value); });
 
   // Per-app runtime scratch state + history buffer (defined first so the
@@ -151,6 +159,12 @@ function applyMotion(reduced: boolean): void {
       if (ev.type === 'log') pushLog(ev.level, ev.msg);
       if (ev.type === 'fps') fps.value = ev.value;
       if (ev.type === 'state') framesEmitted.value = BigInt(ev.framesEmitted);
+      // Hack: if the client intercepts sensing JSON from the backend (ADR-092)
+      // we pass it to fusion. In a real WS implementation we'd add an explicit
+      // event type for this, but we can smuggle it in 'state' or intercept it here.
+      if (ev.type === 'sensing_update') {
+         parseWifiPersons((ev as any).data);
+      }
     });
     c.onFrames(onFrames);
   }

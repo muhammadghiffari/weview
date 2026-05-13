@@ -93,6 +93,40 @@ export const transportLabel = computed<string>(() =>
   transport.value === 'wasm' ? 'wasm' : 'ws',
 );
 
+// ── Hybrid Camera + WiFi Fusion signals ─────────────────────────────────────
+
+/** Keypoint from MediaPipe / backend WiFi */
+export interface FusionKeypoint {
+  name: string;
+  x: number;   // 0..640 viewport coords
+  y: number;   // 0..480
+  z: number;
+  confidence: number;
+}
+
+/** A detected person for stickman rendering */
+export interface FusionPerson {
+  id: number;
+  source: 'camera' | 'wifi' | 'blend';
+  confidence: number;
+  keypoints: FusionKeypoint[];
+}
+
+/** Raw WiFi persons from backend WebSocket */
+export const wifiPersons = signal<FusionPerson[]>([]);
+export const wifiPersonCount = signal<number>(0);
+
+/** Camera-detected persons from MediaPipe (browser-side) */
+export const cameraPersons = signal<FusionPerson[]>([]);
+export const cameraConfidence = signal<number>(0);   // 0..1 — how reliable is camera now
+export const cameraActive = signal<boolean>(false);   // webcam permission + running
+
+/** Active fusion mode chosen by the engine */
+export const fusionMode = signal<'camera' | 'wifi' | 'blend'>('wifi');
+
+/** Final fused persons for rendering (stickman overlay) */
+export const fusedPersons = signal<FusionPerson[]>([]);
+
 let _client: NvsimClient | null = null;
 export function setClient(c: NvsimClient): void { _client = c; }
 export function getClient(): NvsimClient | null { return _client; }

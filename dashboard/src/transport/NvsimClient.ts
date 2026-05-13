@@ -63,6 +63,7 @@ export type NvsimEvent =
   | { type: 'log'; level: 'info' | 'warn' | 'err' | 'dbg' | 'ok'; msg: string }
   | { type: 'witness'; hex: string }
   | { type: 'fps'; value: number }
+  | { type: 'sensing_update'; data: unknown }
   | { type: 'state'; running: boolean; t: number; framesEmitted: number };
 
 export interface RunOpts { frames?: number }
