@@ -43,9 +43,9 @@ async function loadMediaPipe(): Promise<MPPoseLandmarker | null> {
 
   try {
     // Dynamically import from CDN — avoids bundling the 4 MB WASM
-    // @ts-ignore
     const module = await import(
       /* @vite-ignore */
+      // @ts-ignore -- remote ESM module, no local type declarations
       'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs'
     ) as Record<string, unknown>;
 
