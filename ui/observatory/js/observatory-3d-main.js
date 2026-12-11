@@ -642,13 +642,8 @@ class Observatory3D {
       pose = 'standing';
     }
 
-    // ---- Vital signs from spectral features ----
+    // Vital signs are only what the server measured; never derive them here.
     const breathFreqHz = feat.dominant_freq_hz || 0;
-    const breathBpm = (breathFreqHz > 0.1 && breathFreqHz < 0.8)
-      ? breathFreqHz * 60
-      : (feat.breathing_band_power > 0.02 ? 15 : 0);
-    const breathConf = Math.min(1, (feat.breathing_band_power || 0) * 10);
-    const heartRateBpm = breathBpm > 0 ? 65 + (feat.spectral_power || 0) * 20 : 0;
 
     // ---- Build persons ----
     const persons = [];
@@ -682,16 +677,11 @@ class Observatory3D {
         dominant_freq_hz:     breathFreqHz,
         spectral_power:       feat.spectral_power || 0,
       },
-      vital_signs: {
-        breathing_rate_bpm:    breathBpm,
-        heart_rate_bpm:        heartRateBpm,
-        breathing_confidence:  breathConf,
-        heart_rate_confidence: 0.3,
-      },
+      vital_signs: msg.vital_signs || {},
       signal_field: msg.signal_field || null,
       nodes,
       persons,
-      estimated_persons: isPresent ? 1 : 0,
+      estimated_persons: msg.estimated_persons ?? (isPresent ? 1 : 0),
     };
   }
 

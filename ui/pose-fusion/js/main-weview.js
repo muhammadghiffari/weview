@@ -160,7 +160,7 @@ async function startCamera() {
     await webcamEl.play();
     cameraActive = true;
     statusDot.classList.remove('offline');
-    statusLabel.textContent = 'LIVE';
+    statusLabel.textContent = 'CAMERA ON';
     resizeCanvases();
     // Load MediaPipe in background
     loadMediaPipe();
@@ -203,9 +203,9 @@ function init() {
   if (wsUrlInput) wsUrlInput.value = defaultWsUrl;
   csiSimulator.connectLive(defaultWsUrl).then(ok => {
     if (ok && connectWsBtn) {
-      connectWsBtn.textContent = '✓ Live ESP32';
+      connectWsBtn.textContent = '✓ Server connected';
       connectWsBtn.classList.add('active');
-      statusLabel.textContent = 'LIVE CSI';
+      statusLabel.textContent = 'SERVER CONNECTED';
       statusDot.classList.remove('offline');
     }
   });
