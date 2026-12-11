@@ -1,3 +1,64 @@
+# WeView
+
+**A fork of [RuView](https://github.com/ruvnet/RuView) by [ruvnet](https://github.com/ruvnet) and contributors**, currently synced to upstream commit [`ac57340`](https://github.com/ruvnet/RuView/commit/ac573401e290f894bae13bf01d4b7cbda71b5995) (December 2026). The sensing platform (firmware, Rust crates, signal processing, architecture records) is **upstream's work, not mine**. This section lists what I added while running it on a 3-node ESP32-S3 mesh.
+
+<!-- Add a photo of your hardware setup and a short screen recording here. -->
+
+## What I added
+
+| Area | What it does |
+| --- | --- |
+| Camera-assisted counting | The browser runs MediaPipe and posts a person count to `POST /api/v1/camera-hint`; the server blends it into the WiFi count for 2 seconds. |
+| Web pages | [Landing page](ui/weview.html), [3D observatory](ui/observatory-3d.html) and a [MediaPipe pose demo](ui/pose-fusion-weview.html), next to RuView's own pages. |
+| NVSim dashboard | Webcam pose component, skeleton overlay and a camera/WiFi fusion store. |
+| Field setup | [Windows + WSL2 guide](docs/fork/esp32-3-node-windows.md), UDP bridge and provisioning script for three ESP32-S3 nodes. |
+
+Every change as commits: [compare with upstream](https://github.com/muhammadghiffari/weview/compare/ac573401e290f894bae13bf01d4b7cbda71b5995...main). Commit trailers record AI assistance.
+
+In May 2026 I also patched a room-calibration deadlock I hit on my boards. Upstream has since fixed it, so this fork now uses upstream's code.
+
+## Demo
+
+[weview-kappa.vercel.app](https://weview-kappa.vercel.app/) runs in the browser only. **No WiFi hardware is involved:** sensing data is simulated and any pose comes from your webcam.
+
+## Run it
+
+```bash
+git clone https://github.com/muhammadghiffari/weview.git
+cd weview && git submodule update --init
+cd v2
+cargo run -p wifi-densepose-sensing-server --no-default-features -- --source simulate
+# open http://localhost:8080/ui/weview.html
+```
+
+```bash
+cargo test -p wifi-densepose-sensing-server --no-default-features   # from v2/
+cd ../dashboard && npm ci && npm run build
+```
+
+With hardware, follow the [field setup guide](docs/fork/esp32-3-node-windows.md).
+
+## Known limitations
+
+- I have not measured presence or person-count accuracy, so I claim none.
+- The move to the December 2026 code base was checked with tests and synthetic packets, not yet re-tested on the boards.
+- With camera confidence above 0.8, the reported count is the camera's, not WiFi's.
+- When CSI reports a count without keypoints, my dashboard overlay draws a placeholder skeleton.
+- `/api/v1/camera-hint` is open unless `RUVIEW_API_TOKEN` is set.
+- The NVSim dashboard is not part of the hosted demo yet.
+
+## License
+
+Same as upstream: see [LICENSE](LICENSE) and [NOTICE](NOTICE). Copyright of RuView stays with rUv and its contributors.
+
+---
+
+# Upstream RuView README
+
+Everything below is RuView's own README, kept unchanged. Its descriptions and claims are upstream's.
+
+---
+
 # π RuView
 
 <p align="center">
