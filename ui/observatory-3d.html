@@ -10,194 +10,249 @@
 <body>
   <canvas id="observatory-canvas"></canvas>
 
-  <!-- ======= CV Hybrid Video Inset ======= -->
-  <div id="cv-inset" class="cv-inset">
-    <div class="cv-inset-header">
-      <span class="cv-inset-title">CV FEED</span>
-      <div class="cv-mode-selector">
-        <button class="cv-mode-btn active" data-mode="hybrid" id="cv-mode-hybrid">HYBRID</button>
-        <button class="cv-mode-btn" data-mode="cv-only" id="cv-mode-cv">CV</button>
-        <button class="cv-mode-btn" data-mode="wifi-only" id="cv-mode-wifi">WiFi</button>
-      </div>
-      <button id="cv-toggle-btn" class="cv-toggle-btn" title="Toggle CV Panel">▼</button>
-    </div>
-    <div class="cv-inset-body" id="cv-inset-body">
-      <video id="webcam" autoplay playsinline muted></video>
-      <canvas id="cv-skeleton-canvas"></canvas>
-      <div id="cv-no-camera" class="cv-no-camera">
-        <button id="cv-start-camera" class="cv-start-btn">Enable Camera</button>
-        <span class="cv-hint">or use WiFi-only mode</span>
-      </div>
-      <div class="cv-fusion-bar">
-        <div class="fusion-item">
-          <span class="fusion-label">Video</span>
-          <div class="fusion-track"><div class="fusion-fill fusion-fill--video" id="fusion-video-bar"></div></div>
-          <span class="fusion-val" id="fusion-video-val">0%</span>
-        </div>
-        <div class="fusion-item">
-          <span class="fusion-label">WiFi</span>
-          <div class="fusion-track"><div class="fusion-fill fusion-fill--wifi" id="fusion-wifi-bar"></div></div>
-          <span class="fusion-val" id="fusion-wifi-val">0%</span>
-        </div>
-        <div class="fusion-item">
-          <span class="fusion-label">Fused</span>
-          <div class="fusion-track"><div class="fusion-fill fusion-fill--fused" id="fusion-fused-bar"></div></div>
-          <span class="fusion-val" id="fusion-fused-val">0%</span>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- ======= HUD Overlay ======= -->
   <div id="hud">
 
-    <!-- Top-left: Branding -->
-    <div id="brand">
-      <div id="brand-logo"><span class="pi">&pi;</span> WeView</div>
-      <div id="brand-tagline">Observatory 3D — Realistic DensePose</div>
-    </div>
+    <!-- Top bar: Branding + Connection / Controls -->
+    <header id="hud-top">
+      <div id="brand">
+        <div id="brand-logo"><span class="pi">&pi;</span> WeView</div>
+        <div id="brand-tagline">Observatory 3D — Realistic DensePose</div>
+      </div>
 
-    <!-- Top-right: Connection + status -->
-    <div id="status-bar">
-      <div id="data-source-badge">
-        <span class="dot dot--demo"></span>
-        <span id="data-source-label">DEMO</span>
+      <div id="status-bar">
+        <div id="data-source-badge">
+          <span class="dot dot--demo"></span>
+          <span id="data-source-label">DEMO</span>
+        </div>
+        <div id="render-mode-badge">
+          <span id="render-mode-label">REALISTIC</span>
+        </div>
+        <div id="scenario-area">
+          <span id="autoplay-icon" title="Auto-cycling">&#9654;</span>
+          <select id="scenario-quick-select" title="Change scenario" aria-label="Select demo scenario">
+            <option value="auto">Auto-Cycle</option>
+            <option value="empty_room">Empty Room</option>
+            <option value="single_breathing">Vital Signs</option>
+            <option value="two_walking">Multi-Person</option>
+            <option value="fall_event">Fall Detect</option>
+            <option value="sleep_monitoring">Sleep Monitor</option>
+            <option value="intrusion_detect">Intrusion</option>
+            <option value="gesture_control">Gesture Ctrl</option>
+            <option value="crowd_occupancy">Crowd (4 ppl)</option>
+            <option value="search_rescue">Search Rescue</option>
+            <option value="elderly_care">Elderly Care</option>
+            <option value="fitness_tracking">Fitness</option>
+            <option value="security_patrol">Security Patrol</option>
+          </select>
+        </div>
+        <div id="fps-counter" style="display:none">60 FPS</div>
+        <button id="panels-toggle-btn" type="button" aria-expanded="false" aria-controls="hud-main" aria-label="Toggle data panels">Panels</button>
+        <button id="settings-btn" type="button" title="Settings" aria-label="Open settings" aria-haspopup="dialog" aria-expanded="false">&#9881;</button>
       </div>
-      <div id="render-mode-badge">
-        <span id="render-mode-label">REALISTIC</span>
-      </div>
-      <div id="scenario-area">
-        <span id="autoplay-icon" title="Auto-cycling">&#9654;</span>
-        <select id="scenario-quick-select" title="Change scenario">
-          <option value="auto">Auto-Cycle</option>
-          <option value="empty_room">Empty Room</option>
-          <option value="single_breathing">Vital Signs</option>
-          <option value="two_walking">Multi-Person</option>
-          <option value="fall_event">Fall Detect</option>
-          <option value="sleep_monitoring">Sleep Monitor</option>
-          <option value="intrusion_detect">Intrusion</option>
-          <option value="gesture_control">Gesture Ctrl</option>
-          <option value="crowd_occupancy">Crowd (4 ppl)</option>
-          <option value="search_rescue">Search Rescue</option>
-          <option value="elderly_care">Elderly Care</option>
-          <option value="fitness_tracking">Fitness</option>
-          <option value="security_patrol">Security Patrol</option>
-        </select>
-      </div>
-      <div id="scenario-description"></div>
-      <div id="fps-counter" style="display:none">60 FPS</div>
-      <button id="settings-btn" title="Settings">&#9881;</button>
-    </div>
+    </header>
 
-    <!-- Left panel: Vital Signs -->
-    <div id="panel-vitals" class="data-panel">
-      <div class="panel-header">Vital Signs</div>
-      <div class="vital-row">
-        <div class="vital-icon">&#9825;</div>
-        <div class="vital-data">
-          <div class="vital-label">Heart Rate</div>
-          <div class="vital-value"><span id="hr-value">--</span> <span class="vital-unit">BPM</span></div>
-          <div class="vital-bar"><div id="hr-bar" class="vital-bar-fill vital-bar--hr"></div></div>
+    <!-- Main HUD area: Left Rail + Center Viewport + Right Rail -->
+    <main id="hud-main" aria-label="Observatory telemetry panels">
+
+      <!-- Left Rail: Vital Signs + DensePose UV Map -->
+      <aside id="hud-left-rail" aria-label="Vital signs and DensePose panels">
+        <section id="panel-vitals" class="data-panel" aria-labelledby="panel-vitals-title">
+          <div class="panel-header">
+            <span id="panel-vitals-title">Vital Signs</span>
+            <span class="source-pill source-pill--sim" id="vitals-source-pill">SIMULATED</span>
+          </div>
+          <div class="vital-row">
+            <div class="vital-icon" aria-hidden="true">&#9825;</div>
+            <div class="vital-data">
+              <div class="vital-label-row">
+                <span class="vital-label">Heart Rate</span>
+                <span class="source-pill source-pill--server" id="hr-source-pill">SERVER ONLY</span>
+              </div>
+              <div class="vital-value"><span id="hr-value">--</span> <span class="vital-unit">BPM</span></div>
+              <div class="vital-bar"><div id="hr-bar" class="vital-bar-fill vital-bar--hr"></div></div>
+            </div>
+          </div>
+          <div class="vital-row">
+            <div class="vital-icon" aria-hidden="true">&#9788;</div>
+            <div class="vital-data">
+              <div class="vital-label-row">
+                <span class="vital-label">Respiration</span>
+                <span class="source-pill source-pill--sim" data-sim-pill>SIM</span>
+              </div>
+              <div class="vital-value"><span id="br-value">--</span> <span class="vital-unit">RPM</span></div>
+              <div class="vital-bar"><div id="br-bar" class="vital-bar-fill vital-bar--br"></div></div>
+            </div>
+          </div>
+          <div class="vital-row">
+            <div class="vital-icon" aria-hidden="true">&#9878;</div>
+            <div class="vital-data">
+              <div class="vital-label-row">
+                <span class="vital-label">Confidence</span>
+                <span class="source-pill source-pill--sim" data-sim-pill>SIM</span>
+              </div>
+              <div class="vital-value"><span id="conf-value">--</span><span class="vital-unit">%</span></div>
+              <div class="vital-bar"><div id="conf-bar" class="vital-bar-fill vital-bar--conf"></div></div>
+            </div>
+          </div>
+          <div class="data-legend" id="data-provenance-legend" aria-label="Data provenance legend">
+            <div class="data-legend-title">Data Legend</div>
+            <div class="data-legend-item">
+              <span class="legend-dot legend-dot--sim" aria-hidden="true"></span>
+              <span id="legend-sim-text">Simulated: RSSI, variance, motion, respiration, confidence, presence &amp; 3D pose</span>
+            </div>
+            <div class="data-legend-item">
+              <span class="legend-dot legend-dot--server" aria-hidden="true"></span>
+              <span id="legend-hr-text">Heart rate: "--" unless server sends vital_signs</span>
+            </div>
+            <div class="data-legend-item">
+              <span class="legend-dot legend-dot--cam" aria-hidden="true"></span>
+              <span>Camera: local webcam pose (off until enabled)</span>
+            </div>
+          </div>
+        </section>
+
+        <section id="panel-densepose" class="data-panel densepose-panel" aria-labelledby="panel-densepose-title">
+          <div class="panel-header">
+            <span id="panel-densepose-title">DensePose UV Map</span>
+            <span class="source-pill source-pill--sim">ILLUSTRATIVE</span>
+          </div>
+          <canvas id="densepose-canvas" width="160" height="190" role="img" aria-label="Illustrative DensePose UV body projection"></canvas>
+          <div class="densepose-legend">
+            <div class="dp-leg-item"><span class="dp-swatch" style="--dp-color:#ff4444"></span>Torso</div>
+            <div class="dp-leg-item"><span class="dp-swatch" style="--dp-color:#44aaff"></span>Arms</div>
+            <div class="dp-leg-item"><span class="dp-swatch" style="--dp-color:#44ff88"></span>Legs</div>
+            <div class="dp-leg-item"><span class="dp-swatch" style="--dp-color:#ffaa44"></span>Head</div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Center column: Scenario description over open 3D scene -->
+      <div id="hud-center">
+        <div id="scenario-description"></div>
+      </div>
+
+      <!-- Right Rail: WiFi Signal + CV Hybrid Feed -->
+      <aside id="hud-right-rail" aria-label="WiFi signal and camera feed panels">
+        <section id="panel-signal" class="data-panel" aria-labelledby="panel-signal-title">
+          <div class="panel-header">
+            <span id="panel-signal-title">WiFi Signal</span>
+            <span class="source-pill source-pill--sim" id="signal-source-pill">SIMULATED</span>
+          </div>
+          <div class="signal-row">
+            <span class="signal-label">RSSI</span>
+            <span class="signal-value" id="rssi-value">-- dBm</span>
+          </div>
+          <div class="signal-row">
+            <span class="signal-label">Variance</span>
+            <span class="signal-value" id="var-value">--</span>
+          </div>
+          <div class="signal-row">
+            <span class="signal-label">Motion</span>
+            <span class="signal-value" id="motion-value">--</span>
+          </div>
+          <div class="signal-row">
+            <span class="signal-label">Persons</span>
+            <span class="signal-value" id="persons-value">0</span>
+            <span id="persons-dots" class="persons-dots"></span>
+          </div>
+          <canvas id="rssi-sparkline" width="200" height="44" role="img" aria-label="RSSI signal trend"></canvas>
+
+          <div class="panel-header panel-subheader">Presence</div>
+          <div id="presence-indicator" class="presence-state presence--absent">
+            <span id="presence-label">ABSENT</span>
+          </div>
+          <div id="fall-alert" class="fall-alert" style="display:none">FALL DETECTED</div>
+        </section>
+
+        <section id="cv-inset" class="cv-inset" aria-label="Computer Vision Hybrid Feed">
+          <div class="cv-inset-header">
+            <span class="cv-inset-title">CV FEED</span>
+            <div class="cv-mode-selector" role="group" aria-label="Fusion mode">
+              <button type="button" class="cv-mode-btn active" data-mode="hybrid" id="cv-mode-hybrid" aria-pressed="true">HYBRID</button>
+              <button type="button" class="cv-mode-btn" data-mode="cv-only" id="cv-mode-cv" aria-pressed="false">CV</button>
+              <button type="button" class="cv-mode-btn" data-mode="wifi-only" id="cv-mode-wifi" aria-pressed="false">WiFi</button>
+            </div>
+            <button id="cv-toggle-btn" type="button" class="cv-toggle-btn" title="Toggle CV Panel" aria-label="Collapse or expand CV feed panel" aria-expanded="true">&#9660;</button>
+          </div>
+          <div class="cv-inset-body" id="cv-inset-body">
+            <video id="webcam" autoplay playsinline muted></video>
+            <canvas id="cv-skeleton-canvas"></canvas>
+            <div id="cv-no-camera" class="cv-no-camera">
+              <button id="cv-start-camera" type="button" class="cv-start-btn">Enable Camera</button>
+              <span class="cv-hint">or use WiFi-only mode</span>
+            </div>
+            <div class="cv-fusion-bar">
+              <div class="fusion-item">
+                <span class="fusion-label">Video</span>
+                <div class="fusion-track"><div class="fusion-fill fusion-fill--video" id="fusion-video-bar"></div></div>
+                <span class="fusion-val" id="fusion-video-val">0%</span>
+              </div>
+              <div class="fusion-item">
+                <span class="fusion-label">WiFi</span>
+                <div class="fusion-track"><div class="fusion-fill fusion-fill--wifi" id="fusion-wifi-bar"></div></div>
+                <span class="fusion-val" id="fusion-wifi-val">0%</span>
+              </div>
+              <div class="fusion-item">
+                <span class="fusion-label">Fused</span>
+                <div class="fusion-track"><div class="fusion-fill fusion-fill--fused" id="fusion-fused-bar"></div></div>
+                <span class="fusion-val" id="fusion-fused-val">0%</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+    </main>
+
+    <!-- Bottom area: Controls row + Dedicated non-overlapping Banner row -->
+    <footer id="hud-bottom">
+      <div id="hud-bottom-controls">
+        <div id="edge-modules-bar"></div>
+
+        <div id="capabilities-bar">
+          <div class="cap-item"><span class="cap-icon" aria-hidden="true">&#9898;</span><span>3D Body Mesh</span></div>
+          <div class="cap-divider" aria-hidden="true"></div>
+          <div class="cap-item"><span class="cap-icon" aria-hidden="true">&#9829;</span><span>DensePose UV</span></div>
+          <div class="cap-divider" aria-hidden="true"></div>
+          <div class="cap-item"><span class="cap-icon" aria-hidden="true">&#9784;</span><span>CV+WiFi Hybrid</span></div>
+        </div>
+
+        <div id="key-hints" role="toolbar" aria-label="Quick controls">
+          <button type="button" id="btn-hint-orbit" class="key-hint-btn" aria-pressed="false" title="Toggle camera auto-orbit (A)">[A] Orbit</button>
+          <button type="button" id="btn-hint-scenario" class="key-hint-btn" title="Cycle scenario (D)">[D] Scenario</button>
+          <button type="button" id="btn-hint-render" class="key-hint-btn" title="Cycle render mode (R)">[R] Render Mode</button>
+          <button type="button" id="btn-hint-cv" class="key-hint-btn" aria-pressed="true" title="Collapse or expand CV feed (V)">[V] CV Panel</button>
+          <button type="button" id="btn-hint-pause" class="key-hint-btn" aria-pressed="false" title="Pause or resume simulation (Space)">[Space] Pause</button>
         </div>
       </div>
-      <div class="vital-row">
-        <div class="vital-icon">&#9788;</div>
-        <div class="vital-data">
-          <div class="vital-label">Respiration</div>
-          <div class="vital-value"><span id="br-value">--</span> <span class="vital-unit">RPM</span></div>
-          <div class="vital-bar"><div id="br-bar" class="vital-bar-fill vital-bar--br"></div></div>
+
+      <div id="hud-banner" role="status" aria-live="polite">
+        <div id="data-source-banner" hidden>
+          <strong id="data-source-banner-title"></strong> <span id="data-source-banner-detail"></span>
         </div>
+        <div class="illustrative-note">Figure bodies and positions are illustrative, not measured.</div>
       </div>
-      <div class="vital-row">
-        <div class="vital-icon">&#9878;</div>
-        <div class="vital-data">
-          <div class="vital-label">Confidence</div>
-          <div class="vital-value"><span id="conf-value">--</span><span class="vital-unit">%</span></div>
-          <div class="vital-bar"><div id="conf-bar" class="vital-bar-fill vital-bar--conf"></div></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Right panel: Signal & Presence -->
-    <div id="panel-signal" class="data-panel">
-      <div class="panel-header">WiFi Signal</div>
-      <div class="signal-row">
-        <span class="signal-label">RSSI</span>
-        <span class="signal-value" id="rssi-value">-- dBm</span>
-      </div>
-      <div class="signal-row">
-        <span class="signal-label">Variance</span>
-        <span class="signal-value" id="var-value">--</span>
-      </div>
-      <div class="signal-row">
-        <span class="signal-label">Motion</span>
-        <span class="signal-value" id="motion-value">--</span>
-      </div>
-      <div class="signal-row">
-        <span class="signal-label">Persons</span>
-        <span class="signal-value" id="persons-value">0</span>
-        <span id="persons-dots" class="persons-dots"></span>
-      </div>
-      <canvas id="rssi-sparkline" width="200" height="48"></canvas>
-
-      <div class="panel-header" style="margin-top:12px">Presence</div>
-      <div id="presence-indicator" class="presence-state presence--absent">
-        <span id="presence-label">ABSENT</span>
-      </div>
-      <div id="fall-alert" class="fall-alert" style="display:none">FALL DETECTED</div>
-    </div>
-
-    <!-- DensePose Body Map Panel -->
-    <div id="panel-densepose" class="data-panel densepose-panel">
-      <div class="panel-header">DensePose UV Map</div>
-      <canvas id="densepose-canvas" width="160" height="220"></canvas>
-      <div class="densepose-legend">
-        <div class="dp-leg-item"><span class="dp-swatch" style="--dp-color:#ff4444"></span>Torso</div>
-        <div class="dp-leg-item"><span class="dp-swatch" style="--dp-color:#44aaff"></span>Arms</div>
-        <div class="dp-leg-item"><span class="dp-swatch" style="--dp-color:#44ff88"></span>Legs</div>
-        <div class="dp-leg-item"><span class="dp-swatch" style="--dp-color:#ffaa44"></span>Head</div>
-      </div>
-    </div>
-
-    <!-- Edge module badges -->
-    <div id="edge-modules-bar"></div>
-
-    <!-- Bottom bar: capabilities -->
-    <div id="capabilities-bar">
-      <div class="cap-item"><span class="cap-icon">&#9898;</span><span>3D Body Mesh</span></div>
-      <div class="cap-divider"></div>
-      <div class="cap-item"><span class="cap-icon">&#9829;</span><span>DensePose UV</span></div>
-      <div class="cap-divider"></div>
-      <div class="cap-item"><span class="cap-icon">&#9784;</span><span>CV+WiFi Hybrid</span></div>
-    </div>
-
-    <!-- Bottom-right: keyboard hints -->
-    <div id="key-hints">
-      <span class="key-hint">[A] Orbit</span>
-      <span class="key-hint">[D] Scenario</span>
-      <span class="key-hint">[R] Render Mode</span>
-      <span class="key-hint">[V] CV Panel</span>
-      <span class="key-hint">[Space] Pause</span>
-    </div>
+    </footer>
   </div>
 
   <!-- ======= Settings Dialog ======= -->
   <div id="settings-overlay" class="settings-overlay" style="display:none">
-    <div class="settings-dialog">
+    <div class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <div class="settings-header">
-        <span>Settings</span>
-        <button id="settings-close">&times;</button>
+        <span id="settings-title">Settings</span>
+        <button id="settings-close" type="button" aria-label="Close settings">&times;</button>
       </div>
 
-      <div class="settings-tabs">
-        <button class="stab active" data-stab="rendering">Rendering</button>
-        <button class="stab" data-stab="figure">Figure</button>
-        <button class="stab" data-stab="scene">Scene</button>
-        <button class="stab" data-stab="data">Data</button>
+      <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button type="button" class="stab active" data-stab="rendering" role="tab" aria-selected="true" aria-controls="stab-rendering">Rendering</button>
+        <button type="button" class="stab" data-stab="figure" role="tab" aria-selected="false" aria-controls="stab-figure">Figure</button>
+        <button type="button" class="stab" data-stab="scene" role="tab" aria-selected="false" aria-controls="stab-scene">Scene</button>
+        <button type="button" class="stab" data-stab="data" role="tab" aria-selected="false" aria-controls="stab-data">Data</button>
       </div>
 
       <!-- Rendering tab -->
-      <div class="stab-content active" id="stab-rendering">
+      <div class="stab-content active" id="stab-rendering" role="tabpanel">
         <label class="setting-row">
           <span>Bloom Strength</span>
           <input type="range" id="opt-bloom" min="0" max="3" step="0.1" value="0.08">
@@ -221,7 +276,7 @@
       </div>
 
       <!-- Figure tab -->
-      <div class="stab-content" id="stab-figure">
+      <div class="stab-content" id="stab-figure" role="tabpanel">
         <label class="setting-row">
           <span>Render Mode</span>
           <select id="opt-render-mode">
@@ -257,7 +312,7 @@
       </div>
 
       <!-- Scene tab -->
-      <div class="stab-content" id="stab-scene">
+      <div class="stab-content" id="stab-scene" role="tabpanel">
         <label class="setting-row">
           <span>Room Brightness</span>
           <input type="range" id="opt-ambient" min="0" max="1" step="0.05" value="0.7">
@@ -284,7 +339,7 @@
       </div>
 
       <!-- Data tab -->
-      <div class="stab-content" id="stab-data">
+      <div class="stab-content" id="stab-data" role="tabpanel">
         <label class="setting-row">
           <span>Scenario</span>
           <select id="opt-scenario">
@@ -317,8 +372,8 @@
           <span>WS URL</span>
           <input type="text" id="opt-ws-url" value="" placeholder="ws://localhost:3000/ws/sensing">
         </label>
-        <button id="btn-reset-camera" class="settings-btn">Reset Camera</button>
-        <button id="btn-reset-settings" class="settings-btn">Reset to Defaults</button>
+        <button id="btn-reset-camera" type="button" class="settings-btn">Reset Camera</button>
+        <button id="btn-reset-settings" type="button" class="settings-btn">Reset to Defaults</button>
       </div>
     </div>
   </div>
@@ -334,11 +389,5 @@
   </script>
 
   <script type="module" src="observatory/js/observatory-3d-main.js"></script>
-  <div style="position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:1000;max-width:92vw;text-align:center;font:12px/1.4 system-ui,sans-serif;color:#fff;pointer-events:none">
-    <div id="data-source-banner" hidden style="background:#7a3d00;padding:4px 10px;border-radius:6px;margin-bottom:4px">
-      <strong id="data-source-banner-title"></strong> <span id="data-source-banner-detail"></span>
-    </div>
-    <div style="background:rgba(0,0,0,.65);padding:2px 8px;border-radius:6px">Figure bodies and positions are illustrative, not measured.</div>
-  </div>
 </body>
 </html>
