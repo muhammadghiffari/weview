@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="WeView logo">
+  <defs>
+    <linearGradient id="wv-grad" x1="8" y1="54" x2="56" y2="10" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="52%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <radialGradient id="wv-glow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#030712" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#030712" stroke="#1e293b" stroke-width="2.5"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#wv-glow)"/>
+  <!-- RF wave arcs -->
+  <path d="M18 19 C26 11, 38 11, 46 19" fill="none" stroke="url(#wv-grad)" stroke-width="3.2" stroke-linecap="round" opacity="0.55"/>
+  <path d="M23 24 C28 19, 36 19, 41 24" fill="none" stroke="url(#wv-grad)" stroke-width="3.2" stroke-linecap="round" opacity="0.8"/>
+  <!-- Geometric pi mark -->
+  <path d="M15 31 H49" fill="none" stroke="url(#wv-grad)" stroke-width="5.2" stroke-linecap="round"/>
+  <path d="M25 31 V47 C25 50 22 51 19.5 50" fill="none" stroke="url(#wv-grad)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M39 31 V44.5 C39 48.5 41.5 50.5 46 49.5" fill="none" stroke="url(#wv-grad)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

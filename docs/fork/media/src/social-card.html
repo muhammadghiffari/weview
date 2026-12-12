@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WeView Social Card</title>
+  <style>
+    :root {
+      --bg: #030712;
+      --panel: rgba(15, 23, 42, 0.78);
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --dim: #94a3b8;
+      --blue: #60a5fa;
+      --violet: #a78bfa;
+      --emerald: #34d399;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .canvas {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      padding: 52px 60px;
+      display: grid;
+      grid-template-columns: 1.18fr 0.82fr;
+      gap: 44px;
+      align-items: center;
+      background:
+        radial-gradient(620px circle at 12% 14%, rgba(59, 130, 246, 0.22), transparent 65%),
+        radial-gradient(560px circle at 88% 82%, rgba(139, 92, 246, 0.20), transparent 65%),
+        radial-gradient(420px circle at 58% 35%, rgba(16, 185, 129, 0.12), transparent 60%),
+        linear-gradient(145deg, #060c1a 0%, #030712 100%);
+    }
+
+    .grid-bg {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: radial-gradient(circle at center, black 45%, transparent 90%);
+      -webkit-mask-image: radial-gradient(circle at center, black 45%, transparent 90%);
+      pointer-events: none;
+    }
+
+    .left {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .brand-name {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+
+    .brand-name span {
+      color: var(--blue);
+    }
+
+    .fork-pill {
+      margin-left: 4px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #bfdbfe;
+      background: rgba(59, 130, 246, 0.16);
+      border: 1px solid rgba(96, 165, 250, 0.35);
+      border-radius: 999px;
+      padding: 6px 14px;
+      letter-spacing: 0.02em;
+    }
+
+    h1 {
+      font-size: 52px;
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+    }
+
+    .accent {
+      background: linear-gradient(90deg, #34d399 0%, #60a5fa 55%, #a78bfa 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      font-size: 21px;
+      line-height: 1.48;
+      color: var(--muted);
+      max-width: 600px;
+    }
+
+    .facts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 4px;
+    }
+
+    .fact {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #e2e8f0;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 14px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .dot-real { background: var(--emerald); }
+    .dot-sim { background: var(--blue); }
+
+    .right {
+      position: relative;
+      z-index: 1;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+
+    .viz-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .viz-tag {
+      font-size: 12px;
+      color: #a7f3d0;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      padding: 3px 10px;
+      border-radius: 999px;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    .viz-box {
+      background: rgba(3, 7, 18, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .demo-chips {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .chip {
+      background: rgba(30, 41, 59, 0.6);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 10px 10px;
+    }
+
+    .chip-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 2px;
+      white-space: nowrap;
+    }
+
+    .chip-sub {
+      font-size: 11px;
+      color: var(--dim);
+    }
+
+    .footer-note {
+      position: absolute;
+      bottom: 20px;
+      left: 60px;
+      right: 60px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--dim);
+      z-index: 1;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="grid-bg"></div>
+
+    <div class="left">
+      <div class="brand-row">
+        <svg width="52" height="52" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="m-grad" x1="8" y1="54" x2="56" y2="10" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#10b981"/>
+              <stop offset="52%" stop-color="#3b82f6"/>
+              <stop offset="100%" stop-color="#8b5cf6"/>
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="60" height="60" rx="14" fill="#030712" stroke="#1e293b" stroke-width="2.5"/>
+          <path d="M18 19 C26 11, 38 11, 46 19" fill="none" stroke="url(#m-grad)" stroke-width="3.2" stroke-linecap="round" opacity="0.55"/>
+          <path d="M23 24 C28 19, 36 19, 41 24" fill="none" stroke="url(#m-grad)" stroke-width="3.2" stroke-linecap="round" opacity="0.8"/>
+          <path d="M15 31 H49" fill="none" stroke="url(#m-grad)" stroke-width="5.2" stroke-linecap="round"/>
+          <path d="M25 31 V47 C25 50 22 51 19.5 50" fill="none" stroke="url(#m-grad)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M39 31 V44.5 C39 48.5 41.5 50.5 46 49.5" fill="none" stroke="url(#m-grad)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="brand-name">We<span>View</span></div>
+        <span class="fork-pill">Fork of RuView &middot; MIT</span>
+      </div>
+
+      <h1>Spatial Intelligence<br><span class="accent">Without Blind Spots</span></h1>
+
+      <p class="subtitle">
+        Rust CSI sensing server and 3-node ESP32-S3 hardware setup, paired with interactive browser demos for pose fusion and 2D/3D spatial views.
+      </p>
+
+      <div class="facts">
+        <span class="fact"><span class="dot dot-real"></span>Real: Rust server &amp; ESP32-S3 CSI mesh</span>
+        <span class="fact"><span class="dot dot-sim"></span>Browser demos: simulated sensing &amp; webcam</span>
+      </div>
+    </div>
+
+    <div class="right">
+      <div class="viz-header">
+        <span>RF Field &amp; Pose Topology</span>
+        <span class="viz-tag">Rust + Browser UI</span>
+      </div>
+
+      <div class="viz-box">
+        <svg width="360" height="230" viewBox="0 0 360 230" fill="none" aria-hidden="true">
+          <!-- Room grid -->
+          <rect x="16" y="16" width="328" height="198" rx="10" stroke="#1e293b" stroke-width="1.5"/>
+          <line x1="16" y1="82" x2="344" y2="82" stroke="#0f172a" stroke-width="1"/>
+          <line x1="16" y1="148" x2="344" y2="148" stroke="#0f172a" stroke-width="1"/>
+          <line x1="125" y1="16" x2="125" y2="214" stroke="#0f172a" stroke-width="1"/>
+          <line x1="235" y1="16" x2="235" y2="214" stroke="#0f172a" stroke-width="1"/>
+
+          <!-- RF waves from 3 nodes -->
+          <circle cx="42" cy="42" r="46" stroke="#10b981" stroke-opacity="0.32" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <circle cx="42" cy="42" r="88" stroke="#10b981" stroke-opacity="0.18" stroke-width="1.5"/>
+          <circle cx="318" cy="42" r="46" stroke="#3b82f6" stroke-opacity="0.32" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <circle cx="318" cy="42" r="88" stroke="#3b82f6" stroke-opacity="0.18" stroke-width="1.5"/>
+          <circle cx="180" cy="196" r="48" stroke="#8b5cf6" stroke-opacity="0.32" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <circle cx="180" cy="196" r="92" stroke="#8b5cf6" stroke-opacity="0.18" stroke-width="1.5"/>
+
+          <!-- Mesh links -->
+          <line x1="42" y1="42" x2="180" y2="112" stroke="#34d399" stroke-opacity="0.35" stroke-width="1.5"/>
+          <line x1="318" y1="42" x2="180" y2="112" stroke="#60a5fa" stroke-opacity="0.35" stroke-width="1.5"/>
+          <line x1="180" y1="196" x2="180" y2="142" stroke="#a78bfa" stroke-opacity="0.35" stroke-width="1.5"/>
+
+          <!-- 3 ESP32 Nodes -->
+          <circle cx="42" cy="42" r="7" fill="#10b981"/>
+          <text x="55" y="46" fill="#a7f3d0" font-size="11" font-family="monospace">Node 1</text>
+          <circle cx="318" cy="42" r="7" fill="#3b82f6"/>
+          <text x="262" y="46" fill="#bfdbfe" font-size="11" font-family="monospace">Node 2</text>
+          <circle cx="180" cy="196" r="7" fill="#8b5cf6"/>
+          <text x="193" y="200" fill="#ddd6fe" font-size="11" font-family="monospace">Node 3</text>
+
+          <!-- Pose skeleton silhouette -->
+          <circle cx="180" cy="70" r="10" stroke="#f8fafc" stroke-width="2.5" fill="rgba(96,165,250,0.2)"/>
+          <line x1="180" y1="80" x2="180" y2="124" stroke="#60a5fa" stroke-width="3" stroke-linecap="round"/>
+          <line x1="154" y1="94" x2="206" y2="94" stroke="#34d399" stroke-width="3" stroke-linecap="round"/>
+          <line x1="154" y1="94" x2="144" y2="118" stroke="#34d399" stroke-width="2.5" stroke-linecap="round"/>
+          <line x1="206" y1="94" x2="216" y2="118" stroke="#34d399" stroke-width="2.5" stroke-linecap="round"/>
+          <line x1="180" y1="124" x2="165" y2="162" stroke="#a78bfa" stroke-width="3" stroke-linecap="round"/>
+          <line x1="180" y1="124" x2="195" y2="162" stroke="#a78bfa" stroke-width="3" stroke-linecap="round"/>
+          <!-- Keypoint joints -->
+          <circle cx="180" cy="94" r="3.5" fill="#f8fafc"/>
+          <circle cx="154" cy="94" r="3" fill="#34d399"/>
+          <circle cx="206" cy="94" r="3" fill="#34d399"/>
+          <circle cx="180" cy="124" r="3.5" fill="#f8fafc"/>
+          <circle cx="165" cy="162" r="3" fill="#a78bfa"/>
+          <circle cx="195" cy="162" r="3" fill="#a78bfa"/>
+        </svg>
+      </div>
+
+      <div class="demo-chips">
+        <div class="chip">
+          <div class="chip-title">Pose Fusion</div>
+          <div class="chip-sub">WASM + Webcam</div>
+        </div>
+        <div class="chip">
+          <div class="chip-title">Observatory 3D</div>
+          <div class="chip-sub">WebGL + HUD</div>
+        </div>
+        <div class="chip">
+          <div class="chip-title">Observatory 2D</div>
+          <div class="chip-sub">Floorplan View</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-note">
+      <span>github.com/muhammadghiffari/weview</span>
+      <span>Based on RuView by ruvnet &amp; contributors</span>
+    </div>
+  </div>
+</body>
+</html>
