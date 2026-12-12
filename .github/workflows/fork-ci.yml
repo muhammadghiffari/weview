@@ -1,27 +1,46 @@
 name: fork-ci
 
+# Runs on every push and pull request, plus manually. There is no schedule on
+# purpose: a nightly job that nobody watches only produces failure e-mails.
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: fork-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   sensing-server:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GIT_LFS_SKIP_SMUDGE: "1"
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      # rustup picks the version pinned in v2/rust-toolchain.toml
+      # v2/rust-toolchain.toml pins the Rust version; install it explicitly
+      # because newer rustup no longer does that on the first cargo call.
+      - run: rustup toolchain install 1.89 --profile minimal
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            v2/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
       - run: cargo test -p wifi-densepose-sensing-server --no-default-features
         working-directory: v2
 
   dashboard:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: dashboard
@@ -30,5 +49,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
       - run: npm ci
       - run: npm run build
