@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#030712">
     <meta name="description" content="WeView is a fork of RuView featuring interactive browser demos for webcam pose fusion, 3D observatory visualization, and 2D occupancy mapping using simulated WiFi sensing data.">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="WeView | Spatial Intelligence Platform">
+    <meta property="og:title" content="WeView | WiFi sensing browser demos (fork of RuView)">
     <meta property="og:description" content="Interactive browser demos for pose fusion, 3D human mesh visualization, and 2D spatial occupancy. No WiFi hardware is involved in these browser demos.">
     <meta property="og:url" content="https://weview-kappa.vercel.app/">
     <meta property="og:image" content="https://weview-kappa.vercel.app/assets/og-image.png">
@@ -14,11 +14,11 @@
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="WeView preview showing the Rust ESP32 sensing setup and simulated browser demos">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="WeView | Spatial Intelligence Platform">
+    <meta name="twitter:title" content="WeView | WiFi sensing browser demos (fork of RuView)">
     <meta name="twitter:description" content="Interactive browser demos for pose fusion, 3D observatory, and 2D occupancy mapping using simulated sensing data and webcam input.">
     <meta name="twitter:image" content="https://weview-kappa.vercel.app/assets/og-image.png">
     <meta name="twitter:image:alt" content="WeView preview showing the Rust ESP32 sensing setup and simulated browser demos">
-    <title>WeView | Spatial Intelligence Platform</title>
+    <title>WeView | WiFi sensing browser demos (fork of RuView)</title>
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
     <link rel="alternate icon" type="image/png" href="assets/WeView_Logo.png">
     <style>
@@ -679,7 +679,7 @@
             </span>
             <div class="logo-wordmark">
                 <span class="logo-name">We<span>View</span></span>
-                <span class="logo-by">Spatial Intelligence</span>
+                <span class="logo-by">Fork of RuView</span>
             </div>
         </a>
         <nav class="nav-right" aria-label="Header navigation">
@@ -690,8 +690,8 @@
 
     <main id="main-content">
         <section class="hero" aria-labelledby="hero-title">
-            <h1 id="hero-title">Experience <span class="text-gradient-accent">Spatial Intelligence</span></h1>
-            <p class="hero-subtitle">Explore interactive demonstrations showcasing human pose estimation, 3D human mesh visualization, and 2D spatial occupancy directly in your browser.</p>
+            <h1 id="hero-title">Browser demos for <span class="text-gradient-accent">WiFi sensing</span></h1>
+            <p class="hero-subtitle">Three demos from WeView, a fork of RuView: a webcam pose next to a simulated WiFi pose, a 3D scene, and a 2D floor view. They run in your browser.</p>
             <div class="sim-notice" role="note">
                 <span class="sim-dot" aria-hidden="true"></span>
                 <span><strong>No WiFi hardware is involved in these browser demos:</strong> sensing data is simulated and any pose comes from your webcam.</span>
@@ -709,7 +709,7 @@
                     </div>
                     <h2>Pose Fusion</h2>
                 </div>
-                <p>Dual-modal demonstration using MediaPipe WebAssembly for optical pose tracking from your webcam alongside simulated WiFi-side pose data.</p>
+                <p>Your webcam pose from MediaPipe, computed in this tab, next to a simulated WiFi pose drawn as a dashed placeholder.</p>
                 <div class="tech-stack">
                     <span class="tech-badge">WASM</span>
                     <span class="tech-badge">MediaPipe</span>
@@ -728,7 +728,7 @@
                     </div>
                     <h2>Observatory 3D</h2>
                 </div>
-                <p>Interactive 3D scene rendering human body meshes in Realistic, DensePose, and X-Ray views with a HUD overlay and simulated fallback stream.</p>
+                <p>3D scene with body meshes in Realistic, DensePose and X-Ray views. Simulated by default; it can connect to a local sensing server with <code>?ws=</code>.</p>
                 <div class="tech-stack">
                     <span class="tech-badge">WebGL</span>
                     <span class="tech-badge">Three.js</span>
@@ -747,10 +747,10 @@
                     </div>
                     <h2>Observatory 2D</h2>
                 </div>
-                <p>Top-down floor plan visualization displaying simulated occupancy heatmaps, tracking paths, and signal telemetry in a lightweight view.</p>
+                <p>Top-down floor view with simulated occupancy heatmaps, tracking paths and signal telemetry. This page is RuView's, unchanged apart from a link.</p>
                 <div class="tech-stack">
                     <span class="tech-badge">Vanilla JS</span>
-                    <span class="tech-badge">Rust Backend</span>
+                    <span class="tech-badge">Simulated data</span>
                 </div>
                 <div class="card-footer">
                     Launch Demo <span class="arrow" aria-hidden="true">&rarr;</span>
@@ -764,7 +764,7 @@
                 <div class="reality-grid">
                     <div class="reality-item">
                         <h3><span class="status-pill status-real">Real</span> Rust sensing server &amp; ESP32 setup</h3>
-                        <p>The Rust <code>wifi-densepose-sensing-server</code> and 3-node ESP32-S3 CSI mesh described in the <a href="https://github.com/muhammadghiffari/weview#readme" target="_blank" rel="noopener noreferrer">README</a> process real WiFi Channel State Information when run locally with hardware.</p>
+                        <p>RuView's Rust <code>wifi-densepose-sensing-server</code> reads real WiFi Channel State Information from ESP32-S3 nodes when you run it locally with hardware. The 3-node setup in the <a href="https://github.com/muhammadghiffari/weview#readme" target="_blank" rel="noopener noreferrer">README</a> was last run in May 2026 on an older RuView base and has not been re-tested since.</p>
                     </div>
                     <div class="reality-item">
                         <h3><span class="status-pill status-sim">Simulated</span> Everything in the browser demos</h3>
