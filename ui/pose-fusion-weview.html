@@ -3,67 +3,149 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>WeView — Dual-Modal Pose Estimation</title>
+  <meta name="description" content="Webcam pose estimation with MediaPipe in the browser, next to a simulated WiFi (CSI) pose. Part of WeView, a fork of RuView.">
+  <meta name="theme-color" content="#080c14">
+  <title>WeView | Webcam pose demo (WiFi side simulated)</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="stylesheet" href="pose-fusion/css/style.css?v=13">
+  <style>
+    /* WeView overrides for the shared pose-fusion stylesheet (upstream file left untouched). */
+    :root {
+      --text-secondary: rgba(232, 236, 224, 0.80);
+      --text-label: rgba(232, 236, 224, 0.72);
+      --focus: #7dd3fc;
+    }
+    a, button, select, input { outline-offset: 2px; }
+    a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible {
+      outline: 2px solid var(--focus);
+    }
+    .header { flex-wrap: wrap; gap: 10px 16px; padding: 12px 20px; }
+    .header-left { flex-wrap: wrap; gap: 6px 14px; min-width: 0; }
+    .header-left .logo { display: flex; align-items: center; gap: 8px; color: var(--text-primary); text-decoration: none; }
+    .header-title { font-weight: 400; }
+    .header-right { flex-wrap: wrap; gap: 8px 12px; }
+    .mode-label-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+    .notice {
+      display: flex; gap: 10px; align-items: flex-start;
+      margin: 12px 20px 0; padding: 10px 14px;
+      border: 1px solid rgba(255, 176, 32, 0.45); border-radius: var(--radius);
+      background: rgba(255, 176, 32, 0.08); font-size: 13px; line-height: 1.5;
+    }
+    .notice strong { color: var(--amber); }
+
+    .main-grid { height: auto; min-height: calc(100vh - 140px); overflow: visible; padding: 12px 20px 16px; }
+    .main-grid > * { min-width: 0; }
+    .video-overlay-label { transform: none; }
+    .side-panels canvas { max-width: 100%; }
+    .side-panels { max-height: calc(100vh - 160px); }
+
+    .src-badge {
+      display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px;
+      font: 600 10px/1.5 'JetBrains Mono', monospace; letter-spacing: 0.04em; vertical-align: middle;
+      color: #1a1200; background: var(--amber);
+    }
+    .src-badge.live { color: #00140a; background: var(--green-glow); }
+    .src-badge.cam { color: #00140a; background: #7dd3fc; }
+    .src-badge.timing { color: #e8ece0; background: rgba(232, 236, 224, 0.18); }
+    .panel-note { margin-top: 8px; font-size: 11px; line-height: 1.45; color: var(--text-secondary); }
+
+    .pose-state {
+      position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+      max-width: calc(100% - 28px); padding: 6px 14px; border-radius: 999px;
+      background: rgba(8, 12, 20, 0.86); border: 1px solid var(--bg-panel-border);
+      font-size: 13px; text-align: center; z-index: 3;
+    }
+    .pose-state:empty { display: none; }
+    .pose-state.warn { border-color: rgba(255, 176, 32, 0.6); color: #ffd58a; }
+    .camera-prompt p { color: var(--text-primary); max-width: 34ch; line-height: 1.5; }
+    .camera-prompt p.error { color: #ffd58a; }
+
+    .live-row { display: flex; gap: 6px; }
+    .live-row input {
+      flex: 1; min-width: 0; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--bg-panel-border);
+      color: var(--text-primary); padding: 5px 8px; border-radius: 4px; font: 11px 'JetBrains Mono', monospace;
+    }
+    .slider-row label { color: var(--text-secondary); }
+
+    .bottom-bar { flex-wrap: wrap; gap: 6px 16px; color: var(--text-secondary); }
+    .bottom-bar a { color: #7dd3fc; text-decoration: underline; text-underline-offset: 2px; }
+
+    @media (max-width: 900px) {
+      .main-grid { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+      .video-panel, .side-panels { grid-row: auto; }
+      .video-panel { aspect-ratio: 4 / 3; min-height: 240px; max-height: 60vh; }
+      .side-panels { max-height: none; }
+      .bottom-bar { flex-direction: column; align-items: flex-start; }
+      .notice { margin: 10px 12px 0; }
+    }
+    @media (max-width: 520px) {
+      .header { padding: 10px 12px; }
+      .header-title { font-size: 13px; }
+      .header-right { width: 100%; }
+      .mode-select { flex: 1 1 100%; }
+    }
+  </style>
 </head>
 <body>
 
-  <!-- Header -->
   <header class="header">
     <div class="header-left">
-      <div class="logo">
-        <img src="assets/WeView_Logo.png" alt="Pi" style="height: 24px; margin-right: 8px; vertical-align: middle;" onerror="this.style.display='none';">
+      <a class="logo" href="weview.html">
+        <img src="assets/favicon.svg" alt="" width="24" height="24">
         WeView
-      </div>
-      <div class="header-title">Webcam pose (MediaPipe). The WiFi-side pose is <strong>simulated</strong>.</div>
+      </a>
+      <div class="header-title">Webcam pose by MediaPipe. The WiFi-side pose is <strong>simulated</strong>.</div>
     </div>
     <div class="header-right">
+      <label for="mode-select" class="mode-label-text">Mode</label>
       <select id="mode-select" class="mode-select">
-        <option value="dual">Dual Mode (Video + CSI)</option>
-        <option value="video">Video Only</option>
-        <option value="csi">CSI Only (WiFi)</option>
+        <option value="dual">Dual: webcam + simulated WiFi</option>
+        <option value="video">Webcam only</option>
+        <option value="csi">WiFi only (simulated)</option>
       </select>
       <div class="status-badge">
         <span id="status-dot" class="status-dot offline"></span>
         <span id="status-label">READY</span>
       </div>
       <span id="fps-display" class="fps-badge">-- FPS</span>
-      <a href="weview.html" class="back-link">&larr; Dashboard</a>
-      <a href="observatory.html" class="back-link">Observatory &rarr;</a>
+      <a href="weview.html" class="back-link">&larr; Demos</a>
+      <a href="observatory-3d.html" class="back-link">3D Observatory &rarr;</a>
     </div>
   </header>
 
-  <!-- Main Grid -->
-  <div class="main-grid">
+  <p class="notice" role="note">
+    <span><strong>No WiFi hardware is involved in this demo.</strong> The skeleton from your webcam is computed in your browser by MediaPipe; nothing is uploaded. The WiFi side (CSI heatmap, RSSI and the dashed WiFi skeleton) is simulated.</span>
+  </p>
 
-    <!-- Video + Skeleton Panel -->
-    <div class="video-panel">
+  <main class="main-grid">
+
+    <section class="video-panel" aria-label="Webcam and skeleton">
       <video id="webcam" autoplay playsinline muted></video>
-      <canvas id="skeleton-canvas"></canvas>
-      <div class="video-overlay-label" id="mode-label">DUAL FUSION</div>
+      <canvas id="skeleton-canvas" aria-hidden="true"></canvas>
+      <div class="video-overlay-label" id="mode-label">DUAL</div>
+      <div id="pose-state" class="pose-state" role="status" aria-live="polite"></div>
 
       <div id="camera-prompt" class="camera-prompt">
-        <div class="camera-prompt-label" id="prompt-mode-label">DUAL FUSION</div>
-        <p>Enable your webcam for live video pose estimation.<br>
-           Or switch to <strong>CSI Only</strong> mode for WiFi-based sensing.</p>
-        <button id="start-camera-btn">Enable Camera</button>
+        <div class="camera-prompt-label" id="prompt-mode-label">DUAL</div>
+        <p id="camera-prompt-text">Enable your webcam to run MediaPipe pose estimation in this browser tab.
+           Or choose <strong>WiFi only (simulated)</strong> to see the simulated side alone.</p>
+        <button id="start-camera-btn" type="button">Enable Camera</button>
       </div>
-    </div>
+    </section>
 
-    <!-- Side Panels -->
     <div class="side-panels">
 
-      <!-- Fusion Confidence -->
-      <div class="panel">
-        <div class="panel-title">&#9670; Fusion Confidence</div>
+      <section class="panel" aria-labelledby="t-conf">
+        <h2 class="panel-title" id="t-conf">&#9670; Confidence</h2>
         <div class="fusion-bars">
           <div class="bar-row">
-            <span class="bar-label">Video</span>
+            <span class="bar-label">Webcam</span>
             <div class="bar-track"><div class="bar-fill video" id="video-bar" style="width:0%"></div></div>
             <span class="bar-value" id="video-bar-val">0%</span>
           </div>
           <div class="bar-row">
-            <span class="bar-label">CSI</span>
+            <span class="bar-label">WiFi (sim)</span>
             <div class="bar-track"><div class="bar-fill csi" id="csi-bar" style="width:0%"></div></div>
             <span class="bar-value" id="csi-bar-val">0%</span>
           </div>
@@ -73,22 +155,18 @@
             <span class="bar-value" id="fused-bar-val">0%</span>
           </div>
         </div>
-        <div style="margin-top:8px; font-size:10px; color:var(--text-label)">
-          Cross-modal: <span id="cross-modal-sim" style="color:var(--green-glow)">0.000</span>
-        </div>
-      </div>
+        <p class="panel-note">Webcam = mean MediaPipe landmark visibility. WiFi = a simulated value. Fused = the skeleton on screen (webcam joints when you are in view, otherwise the simulated placeholder). None of these is an accuracy figure.</p>
+      </section>
 
-      <!-- CSI Heatmap -->
-      <div class="panel">
-        <div class="panel-title">&#9670; CSI Amplitude Heatmap</div>
+      <section class="panel" aria-labelledby="t-csi">
+        <h2 class="panel-title" id="t-csi">&#9670; CSI amplitude heatmap <span class="src-badge" id="csi-source-badge">SIMULATED</span></h2>
         <div class="csi-canvas-wrapper">
-          <canvas id="csi-canvas" width="320" height="100"></canvas>
+          <canvas id="csi-canvas" width="320" height="100" aria-label="Simulated CSI amplitude heatmap" role="img"></canvas>
         </div>
-      </div>
+      </section>
 
-      <!-- RSSI Signal Strength -->
-      <div class="panel">
-        <div class="panel-title">&#9670; RSSI Signal Strength</div>
+      <section class="panel" aria-labelledby="t-rssi">
+        <h2 class="panel-title" id="t-rssi">&#9670; RSSI <span class="src-badge" id="rssi-source-badge">SIMULATED</span></h2>
         <div class="rssi-row">
           <div class="rssi-gauge">
             <div class="rssi-bar-track">
@@ -99,52 +177,27 @@
               <span class="rssi-quality" id="rssi-quality">--</span>
             </div>
           </div>
-          <canvas id="rssi-sparkline" width="160" height="32"></canvas>
+          <canvas id="rssi-sparkline" width="160" height="32" aria-hidden="true"></canvas>
         </div>
-      </div>
+      </section>
 
-      <!-- Embedding Space -->
-      <div class="panel">
-        <div class="panel-title">&#9670; Embedding Space (2D Projection)</div>
+      <section class="panel" aria-labelledby="t-emb">
+        <h2 class="panel-title" id="t-emb">&#9670; Keypoint centroid trail <span class="src-badge timing">ILLUSTRATIVE</span></h2>
         <div class="embedding-canvas-wrapper">
-          <canvas id="embedding-canvas" width="320" height="100"></canvas>
+          <canvas id="embedding-canvas" width="320" height="100" aria-label="Trail of the confidence-weighted keypoint centre for webcam, WiFi and fused poses" role="img"></canvas>
         </div>
-      </div>
+      </section>
 
-      <!-- RuVector Attention Pipeline -->
-      <div class="panel">
-        <div class="panel-title">&#9670; RuVector WASM Attention Pipeline</div>
-        <div class="rv-pipeline">
-          <div class="rv-stage" id="rv-flash">Flash</div>
-          <div class="rv-arrow">&rarr;</div>
-          <div class="rv-stage" id="rv-mha">MHA</div>
-          <div class="rv-arrow">&rarr;</div>
-          <div class="rv-stage" id="rv-hyp">Hyper</div>
-          <div class="rv-arrow">&rarr;</div>
-          <div class="rv-stage" id="rv-lin">Linear</div>
-          <div class="rv-arrow">&rarr;</div>
-          <div class="rv-stage" id="rv-moe">MoE</div>
-          <div class="rv-arrow">&rarr;</div>
-          <div class="rv-stage" id="rv-lg">L+G</div>
-        </div>
-        <div class="rv-stats">
-          <span>Energy: <span id="rv-energy" style="color:var(--green-glow)">--</span></span>
-          <span>Refinement: <span id="rv-refine" style="color:var(--cyan)">--</span></span>
-          <span>Pose Impact: <span id="rv-impact" style="color:var(--amber)">--</span></span>
-        </div>
-      </div>
-
-      <!-- Latency -->
-      <div class="panel">
-        <div class="panel-title">&#9670; Pipeline Latency</div>
+      <section class="panel" aria-labelledby="t-lat">
+        <h2 class="panel-title" id="t-lat">&#9670; Browser timing <span class="src-badge timing">THIS TAB</span></h2>
         <div class="latency-grid">
           <div class="latency-item">
             <div class="latency-value" id="lat-video">--</div>
-            <div class="latency-label">Video CNN</div>
+            <div class="latency-label">Pose model</div>
           </div>
           <div class="latency-item">
             <div class="latency-value" id="lat-csi">--</div>
-            <div class="latency-label">CSI CNN</div>
+            <div class="latency-label">WiFi sim</div>
           </div>
           <div class="latency-item">
             <div class="latency-value" id="lat-fusion">--</div>
@@ -155,50 +208,39 @@
             <div class="latency-label">Total</div>
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- Controls -->
-      <div class="panel">
-        <div class="panel-title">&#9670; Controls</div>
+      <section class="panel" aria-labelledby="t-ctl">
+        <h2 class="panel-title" id="t-ctl">&#9670; Controls</h2>
         <div class="controls-row">
-          <button class="btn" id="pause-btn">⏸ Pause</button>
+          <button class="btn" id="pause-btn" type="button">Pause</button>
         </div>
 
         <div class="slider-row">
-          <label>Confidence</label>
+          <label for="confidence-slider">Min. joint confidence</label>
           <input type="range" id="confidence-slider" min="0" max="1" step="0.05" value="0.3">
           <span class="slider-val" id="confidence-value">0.30</span>
         </div>
 
         <div style="margin-top:10px">
-          <div class="panel-title" style="margin-bottom:6px">&#9670; Live CSI Source</div>
-          <div style="display:flex;gap:6px">
-            <input type="text" id="ws-url" placeholder="ws://localhost:3030/ws/csi"
-              style="flex:1;background:rgba(255,255,255,0.05);border:1px solid var(--bg-panel-border);
-                     color:var(--text-primary);padding:5px 8px;border-radius:4px;font-size:11px;
-                     font-family:'JetBrains Mono',monospace">
-            <button class="btn" id="connect-ws-btn">Connect</button>
+          <label class="panel-title" for="ws-url" style="display:block;margin-bottom:6px">&#9670; Local sensing server (optional)</label>
+          <div class="live-row">
+            <input type="text" id="ws-url" placeholder="ws://localhost:8765/ws/sensing" spellcheck="false" autocomplete="off">
+            <button class="btn" id="connect-ws-btn" type="button">Connect</button>
           </div>
+          <p class="panel-note">Off by default. When verified frames arrive, the heatmap and RSSI badges switch to LIVE. The WiFi skeleton stays simulated either way.</p>
         </div>
-      </div>
+      </section>
 
-    </div><!-- /side-panels -->
-
-    <!-- Bottom Bar -->
-    <div class="bottom-bar">
-      <div>
-        WeView &middot; Dual-Modal Pose Estimation &middot;
-        Architecture: Conv2D &rarr; RuVector 6-Stage Attention (Flash+MHA+Hyperbolic+Linear+MoE+L/G) &rarr; Fusion &rarr; 26-Keypoint Pose
-      </div>
-      <div>
-        <a href="https://github.com/ruvnet/RuView">GitHub</a> &middot;
-        CNN: <span id="cnn-backend">ruvector-cnn (loading…)</span> &middot;
-        <a href="observatory.html">Observatory</a>
-      </div>
     </div>
 
-  </div><!-- /main-grid -->
+    <footer class="bottom-bar">
+      <div>Pose model: <span id="cnn-backend">MediaPipe Pose Landmarker (lite), not loaded</span></div>
+      <div>WeView is a fork of <a href="https://github.com/ruvnet/RuView">RuView</a> by ruvnet and contributors &middot; MIT License</div>
+    </footer>
 
-  <script type="module" src="pose-fusion/js/main-weview.js?v=13"></script>
+  </main>
+
+  <script type="module" src="pose-fusion/js/main-weview.js?v=14"></script>
 </body>
 </html>

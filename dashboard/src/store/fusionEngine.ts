@@ -132,12 +132,15 @@ function runFusion(): void {
     for (let i = 0; i < maxPersons; i++) {
       const cam = camPersons[i];
       const wif = wifPersons[i];
-      if (cam && wif) {
+      if (cam && wif?.placeholder) {
+        // Never mix measured camera keypoints with a made-up skeleton.
+        result.push({ ...cam, source: 'camera' });
+      } else if (cam && wif) {
         result.push(blendPersons(cam, wif, alpha));
       } else if (cam) {
         result.push({ ...cam, source: 'blend' });
       } else if (wif) {
-        result.push({ ...wif, source: 'blend' });
+        result.push({ ...wif, source: wif.placeholder ? 'wifi' : 'blend' });
       }
     }
 
@@ -176,31 +179,57 @@ export function parseWifiPersons(data: unknown): void {
   const rawPersons = Array.isArray(msg.persons) ? msg.persons : [];
   const parsed: FusionPerson[] = rawPersons.slice(0, 3).map((p: unknown, i: number) => {
     const person = p as Record<string, unknown>;
-    const kps: FusionKeypoint[] = Array.isArray(person.keypoints)
-      ? (person.keypoints as unknown[]).slice(0, 17).map((kp: unknown) => {
+    const hasKeypoints = Array.isArray(person.keypoints);
+    const kps: FusionKeypoint[] = hasKeypoints
+      ? (person.keypoints as unknown[]).slice(0, 17).map((kp: unknown, j: number) => {
           const k = kp as Record<string, unknown>;
           return {
-            name: typeof k.name === 'string' ? k.name : KP_NAMES[i] ?? 'unknown',
+            name: typeof k.name === 'string' ? k.name : KP_NAMES[j] ?? 'unknown',
             x: typeof k.x === 'number' ? k.x : 320,
             y: typeof k.y === 'number' ? k.y : 240,
             z: typeof k.z === 'number' ? k.z : 0,
             confidence: typeof k.confidence === 'number' ? k.confidence : 0.5,
           };
         })
-      : generateFallbackKeypoints(i, count);
+      : generateFallbackKeypoints(i, Math.min(Math.max(count, rawPersons.length), 3));
 
     return {
       id: typeof person.id === 'number' ? person.id : i + 1,
       source: 'wifi' as const,
       confidence: typeof person.confidence === 'number' ? person.confidence : 0.5,
       keypoints: kps,
+      ...(hasKeypoints ? {} : { placeholder: true }),
     };
   });
 
   wifiPersons.value = parsed;
 }
 
-/** Generate synthetic keypoints when WiFi has count but no keypoint data. */
+// ── MediaPipe → COCO-17 ──────────────────────────────────────────────────────
+
+/** MediaPipe Pose returns 33 landmarks; COCO-17 index i comes from MP_TO_COCO[i]. */
+export const MP_TO_COCO = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+
+interface MpLandmark { x: number; y: number; z: number; visibility?: number; }
+
+/** Convert one MediaPipe pose (normalised 0..1) to COCO-17 keypoints in the
+ *  640×480 overlay space, mirrored for a front-facing camera. */
+export function mediapipeToCoco(landmarks: MpLandmark[]): FusionKeypoint[] {
+  if (landmarks.length <= MP_TO_COCO[MP_TO_COCO.length - 1]) return [];
+  return MP_TO_COCO.map((mpIdx, i) => {
+    const lm = landmarks[mpIdx];
+    return {
+      name: KP_NAMES[i],
+      x: (1 - lm.x) * 640,
+      y: lm.y * 480,
+      z: lm.z,
+      confidence: lm.visibility ?? 0,
+    };
+  });
+}
+
+/** Placeholder skeleton for a WiFi person when the server sent a count but no
+ *  keypoints. It is not a measurement: callers mark the person `placeholder`. */
 function generateFallbackKeypoints(personIdx: number, totalPersons: number): FusionKeypoint[] {
   const spacing = 640 / (totalPersons + 1);
   const baseX = spacing * (personIdx + 1);

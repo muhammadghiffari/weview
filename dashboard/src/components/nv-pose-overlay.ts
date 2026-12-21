@@ -6,6 +6,8 @@
  *   🟢 oklch green  = camera (MediaPipe, high confidence)
  *   🔵 oklch cyan   = WiFi CSI (through-wall)
  *   🟡 oklch amber  = blend (mixed sources)
+ * A person marked `placeholder` (server sent a count, no keypoints) is drawn
+ * dashed with hollow joints and the label "placeholder".
  *
  * Reads fusedPersons + fusionMode signals from the store.
  * Designed to be placed as an overlay on top of the main scene canvas.
@@ -13,7 +15,7 @@
 import { LitElement, html, css, svg } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { effect } from '@preact/signals-core';
-import { fusedPersons, fusionMode, cameraActive, cameraConfidence, wifiPersonCount } from '../store/appStore';
+import { fusedPersons, fusionMode, cameraActive, cameraConfidence, wifiPersonCount, type FusionPerson } from '../store/appStore';
 import { BONE_PAIRS } from '../store/fusionEngine';
 
 // Source colors
@@ -106,10 +108,14 @@ export class NvPoseOverlay extends LitElement {
     return (y / this.viewH) * 600;
   }
 
-  private _renderPerson(person: any, idx: number) {
+  private _renderPerson(person: FusionPerson) {
     const color = COLOR[person.source] ?? COLOR.wifi;
     const kps = person.keypoints;
     if (!kps.length) return '';
+    // A placeholder skeleton is drawn in the browser from a person count only;
+    // it is not a measured pose, so it is dashed, hollow and labelled.
+    const placeholder = person.placeholder === true;
+    const dash = placeholder ? '6 5' : 'none';
 
     // Head position (nose = kp 0)
     const head = kps[0] ?? kps[5];
@@ -138,22 +144,23 @@ export class NvPoseOverlay extends LitElement {
               stroke-width=${1.5 + minConf}
               stroke-opacity=${0.4 + minConf * 0.5}
               stroke-linecap="round"
+              stroke-dasharray=${dash}
             />
           `;
         })}
 
         <!-- Keypoint circles -->
-        ${kps.map((kp: any, i: number) => {
+        ${kps.map((kp, i) => {
           if (kp.confidence < 0.15) return '';
           const r = i < 5 ? 4 : 3; // head kps slightly bigger
           return svg`
             <circle class="kp-circle"
               cx=${this._sx(kp.x)} cy=${this._sy(kp.y)}
               r=${r}
-              fill=${color}
+              fill=${placeholder ? 'none' : color}
+              stroke=${placeholder ? color : 'rgba(0,0,0,0.4)'}
               fill-opacity=${0.6 + kp.confidence * 0.4}
-              stroke="rgba(0,0,0,0.4)"
-              stroke-width="0.8"
+              stroke-width=${placeholder ? 1.2 : 0.8}
             />
           `;
         })}
@@ -172,7 +179,7 @@ export class NvPoseOverlay extends LitElement {
           x=${headX} y=${headY - 6}
           text-anchor="middle"
           fill=${color}
-        >${sourceLabel} ${confPct}%</text>
+        >${placeholder ? `${sourceLabel} placeholder` : `${sourceLabel} ${confPct}%`}</text>
       </g>
     `;
   }
@@ -183,6 +190,7 @@ export class NvPoseOverlay extends LitElement {
     const camOn = cameraActive.value;
     const camConf = cameraConfidence.value;
     const wifiCount = wifiPersonCount.value;
+    const placeholders = persons.filter(p => p.placeholder).length;
 
     const modeColor = mode === 'camera' ? COLOR.camera : mode === 'blend' ? COLOR.blend : COLOR.wifi;
     const modeLabel = mode === 'camera' ? '🎥 Camera' : mode === 'blend' ? '🔀 Blend' : '📡 WiFi';
@@ -195,7 +203,7 @@ export class NvPoseOverlay extends LitElement {
             <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
           </filter>
         </defs>
-        ${persons.map((p, i) => this._renderPerson(p, i))}
+        ${persons.map(p => this._renderPerson(p))}
       </svg>
 
       <!-- Status bar -->
@@ -204,6 +212,10 @@ export class NvPoseOverlay extends LitElement {
         <span style="color:${modeColor}; font-weight:600;">${modeLabel}</span>
         <span style="color:var(--ink-3);">·</span>
         <span>${persons.length} person${persons.length !== 1 ? 's' : ''}</span>
+        ${placeholders > 0 ? html`
+          <span style="color:var(--ink-3);">·</span>
+          <span title="Skeleton drawn in the browser from a person count; not a measured pose">${placeholders} placeholder</span>
+        ` : ''}
         ${camOn ? html`
           <span style="color:var(--ink-3);">·</span>
           <span>cam ${Math.round(camConf * 100)}%</span>
