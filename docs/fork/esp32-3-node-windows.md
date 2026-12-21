@@ -1,5 +1,11 @@
 # Running a 3-node ESP32-S3 mesh from Windows + WSL2
 
+> **Status.** I built and ran this 3-node setup in May 2026 on an older RuView
+> base. It has **not** been re-tested on the current base (upstream
+> `ac57340`, December 2026), because the boards have since been split up and
+> only one node is available now. The steps below were updated for the current
+> base (loopback-only UDP, new calibration API) but are unverified on hardware.
+
 Campus and venue WiFi often isolates clients, and WSL2 does not receive UDP sent
 to the Windows hotspot address. This setup works around both.
 
