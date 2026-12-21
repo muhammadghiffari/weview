@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>WeView Observatory 3D — Realistic DensePose Sensing</title>
-  <meta name="description" content="WeView Observatory 3D: Realistic WiFi DensePose sensing with hybrid CV fusion, photorealistic room and anatomical human figure rendering.">
+  <title>WeView | Observatory 3D (simulated data)</title>
+  <meta name="description" content="WeView Observatory 3D: a 3D scene of a room and body meshes driven by simulated WiFi sensing data; it can connect to a local RuView sensing server. Built on RuView's observatory modules.">
   <link rel="stylesheet" href="observatory/css/observatory-3d.css">
 </head>
 <body>
@@ -17,7 +17,7 @@
     <header id="hud-top">
       <div id="brand">
         <div id="brand-logo"><span class="pi">&pi;</span> WeView</div>
-        <div id="brand-tagline">Observatory 3D — Realistic DensePose</div>
+        <div id="brand-tagline">Observatory 3D · simulated data</div>
       </div>
 
       <div id="status-bar">
@@ -46,7 +46,7 @@
             <option value="security_patrol">Security Patrol</option>
           </select>
         </div>
-        <div id="fps-counter" style="display:none">60 FPS</div>
+        <div id="fps-counter" style="display:none">-- FPS</div>
         <button id="panels-toggle-btn" type="button" aria-expanded="false" aria-controls="hud-main" aria-label="Toggle data panels">Panels</button>
         <button id="settings-btn" type="button" title="Settings" aria-label="Open settings" aria-haspopup="dialog" aria-expanded="false">&#9881;</button>
       </div>
@@ -189,12 +189,12 @@
                 <span class="fusion-val" id="fusion-video-val">0%</span>
               </div>
               <div class="fusion-item">
-                <span class="fusion-label">WiFi</span>
+                <span class="fusion-label">WiFi <abbr title="simulated">(sim)</abbr></span>
                 <div class="fusion-track"><div class="fusion-fill fusion-fill--wifi" id="fusion-wifi-bar"></div></div>
                 <span class="fusion-val" id="fusion-wifi-val">0%</span>
               </div>
               <div class="fusion-item">
-                <span class="fusion-label">Fused</span>
+                <span class="fusion-label">Fused <abbr title="simulated blend of webcam and simulated WiFi confidence">(sim)</abbr></span>
                 <div class="fusion-track"><div class="fusion-fill fusion-fill--fused" id="fusion-fused-bar"></div></div>
                 <span class="fusion-val" id="fusion-fused-val">0%</span>
               </div>

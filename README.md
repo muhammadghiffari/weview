@@ -13,14 +13,14 @@ All my changes, as commits on top of upstream: [compare `ac57340...main`](https:
 - **Camera-assisted person count.** `POST /api/v1/camera-hint` in [`main.rs`](v2/crates/wifi-densepose-sensing-server/src/main.rs) takes a person count from the browser and, for 2 seconds, uses it instead of the WiFi count above 0.80 confidence, or weights it 70/30 above 0.50. About 60 lines and 2 unit tests; not validated, no measurement shows it improves accuracy.
 - **Windows + WSL2 field setup.** A [guide](docs/fork/esp32-3-node-windows.md), a UDP bridge ([`scripts/wsl_udp_bridge.py`](scripts/wsl_udp_bridge.py)) and a provisioning script ([`reprovision-all.ps1`](firmware/esp32-csi-node/reprovision-all.ps1)) for running ESP32-S3 nodes behind a Windows hotspot.
 - **NVSim dashboard webcam overlay.** A webcam pose component ([`nv-camera-fusion.ts`](dashboard/src/components/nv-camera-fusion.ts)), a skeleton overlay ([`nv-pose-overlay.ts`](dashboard/src/components/nv-pose-overlay.ts)) and a camera/WiFi fusion store ([`fusionEngine.ts`](dashboard/src/store/fusionEngine.ts), with [unit tests](dashboard/src/store/fusionEngine.test.ts)). A person the server reports without keypoints is drawn dashed and labelled "placeholder".
-- **Three browser demo pages with simulated data:** a [landing page](ui/weview.html), a [3D observatory](ui/observatory-3d.html) and a [webcam pose demo](ui/pose-fusion-weview.html). Simulated values are labelled as such on screen.
+- **Three browser demo pages with simulated data:** a [landing page](ui/weview.html), a [3D observatory](ui/observatory-3d.html) and a [webcam pose demo](ui/pose-fusion-weview.html). Simulated values are labelled as such on screen. The 3D observatory is built on RuView's observatory modules (demo data generator, pose system, scene props, HUD) and the pose demo on RuView's pose-fusion modules (CSI simulator, canvas renderer, keypoint definitions); my part is the page layout, the webcam (MediaPipe) path and the labelling.
 - **CI for this fork.** [`fork-ci.yml`](.github/workflows/fork-ci.yml) replaces upstream's 39 workflows: it runs the sensing-server tests and the dashboard build on push and pull request, with no schedule and no secrets.
 
 ### Not mine
 
 - Everything else in this repository is RuView, by ruvnet and contributors, under the MIT license.
 - In May 2026 I patched a room-calibration deadlock on my boards. Upstream fixed it later, so this fork dropped my patch and uses upstream's code.
-- My commits carry a `Co-Authored-By` trailer because AI tools helped write them.
+- AI tools helped write this fork; most of my commits say so in a `Co-Authored-By` trailer.
 
 ## Hardware
 

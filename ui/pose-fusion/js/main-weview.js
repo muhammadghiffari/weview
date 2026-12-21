@@ -217,10 +217,21 @@ async function startCamera() {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 
+// Source reported by the server's JSON frames ("esp32", "simulated", ...).
+// A server started with --source simulate must not turn the badges to LIVE.
+let serverSource = null;
+
 async function connectServer(url) {
   if (!url) return;
   connectWsBtn.textContent = 'Connecting…';
+  serverSource = null;
   const ok = await csiSimulator.connectLive(url);
+  if (ok && csiSimulator.ws) {
+    csiSimulator.ws.addEventListener('message', (evt) => {
+      if (typeof evt.data !== 'string') return;
+      try { serverSource = JSON.parse(evt.data).source ?? serverSource; } catch { /* not JSON */ }
+    });
+  }
   connectWsBtn.textContent = ok ? 'Socket open' : 'Not reachable';
   connectWsBtn.classList.toggle('active', ok);
 }
@@ -500,13 +511,15 @@ function updatePoseState(videoKeypoints) {
 
 let _badgeLive = null;
 function updateSourceBadges() {
-  const live = csiSimulator.isLive === true;
-  if (live === _badgeLive) return;
-  _badgeLive = live;
+  const simulatedServer = typeof serverSource === 'string' && /sim/i.test(serverSource);
+  const live = csiSimulator.isLive === true && !simulatedServer;
+  const state = live ? 'live' : simulatedServer && csiSimulator.isLive ? 'server-sim' : 'sim';
+  if (state === _badgeLive) return;
+  _badgeLive = state;
   for (const el of [csiBadgeEl, rssiBadgeEl]) {
     if (!el) continue;
-    el.textContent = live ? 'LIVE' : 'SIMULATED';
-    el.classList.toggle('live', live);
+    el.textContent = state === 'live' ? 'LIVE' : state === 'server-sim' ? 'SERVER (SIMULATED)' : 'SIMULATED';
+    el.classList.toggle('live', state === 'live');
   }
 }
 
