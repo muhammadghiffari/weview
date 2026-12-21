@@ -1,5 +1,7 @@
 /**
  * Observatory 3D — Realistic DensePose Main Orchestrator
+ * Derived from RuView's ui/observatory/js/main.js (MIT, ruvnet and
+ * contributors); much of the scene and animation code comes from there.
  * Reuses existing modules: DemoDataGenerator, PoseSystem, ScenarioProps,
  * PostProcessing, NebulaBackground, HudController.
  * Adds: RealisticBody meshes + CVHybridManager fusion.

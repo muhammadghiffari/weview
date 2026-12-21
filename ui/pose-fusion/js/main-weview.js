@@ -1,6 +1,9 @@
 /**
  * WeView — webcam pose demo (MediaPipe) next to a simulated WiFi (CSI) pose.
  *
+ * Derived from RuView's ui/pose-fusion/js/main.js (MIT, ruvnet and
+ * contributors), whose loop, embedding view and RSSI code are reused here.
+ *
  * Real: the webcam skeleton, computed in this tab by MediaPipe Pose Landmarker.
  * Simulated: everything on the WiFi side (CSI heatmap, RSSI, WiFi skeleton).
  * The WiFi skeleton is always a placeholder and is drawn dashed and labelled.
