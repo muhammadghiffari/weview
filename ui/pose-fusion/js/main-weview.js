@@ -168,14 +168,23 @@ function mediapipeToKeypoints(landmarks) {
 
 // ── Camera ────────────────────────────────────────────────────────────────────
 
+let camStream = null;
+
+function stopStream() {
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null;
+  webcamEl.srcObject = null;
+}
+
 async function startCamera() {
   cameraPrompt.style.display = 'none';
   setPoseState('Requesting camera access…');
+  stopStream(); // "Try again" must not leave an earlier stream running
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw Object.assign(new Error('This browser does not expose a camera API (it needs HTTPS or localhost).'), { name: 'NotSupportedError' });
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
+    const stream = camStream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
       audio: false,
     });
@@ -189,6 +198,8 @@ async function startCamera() {
     // Load MediaPipe in background
     loadMediaPipe();
   } catch (err) {
+    stopStream(); // play() can fail after getUserMedia succeeded; release the camera
+    cameraActive = false;
     const name = err && err.name ? err.name : 'Error';
     const reason = name === 'NotAllowedError' ? 'Camera access was denied.'
       : name === 'NotFoundError' ? 'No camera was found.'
@@ -310,9 +321,11 @@ function mainLoop(timestamp) {
               );
             }
           } else {
-            // Nobody in frame: drop the last pose instead of freezing it on screen
+            // Nobody in frame: drop the last pose instead of freezing it on screen,
+            // and let the simulated WiFi person decay (the decay runs in updatePersonState).
             lastMpKeypoints = null;
             lastMpConfidence = 0;
+            csiSimulator.updatePersonState(0, 0.5, 0.5, 0);
           }
         } catch (e) { /* skip frame */ }
         latency.video = performance.now() - t0;
@@ -397,7 +410,7 @@ function mainLoop(timestamp) {
     fusedBar.style.width = `${fc * 100}%`;
     videoBarVal.textContent = `${Math.round(vc * 100)}%`;
     csiBarVal.textContent = `${Math.round(cc * 100)}%`;
-    fusedBarVal.textContent = `${Math.round(fc * 100)}%`;
+    fusedBarVal.textContent = placeholderPose ? 'sim' : `${Math.round(fc * 100)}%`;
 
     latVideoEl.textContent = `${latency.video.toFixed(1)}ms`;
     latCsiEl.textContent = `${latency.csi.toFixed(1)}ms`;

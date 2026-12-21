@@ -38,11 +38,18 @@ declare global {
 const MP_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
 const MP_MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task';
 
-async function loadMediaPipe(): Promise<MPPoseLandmarker | null> {
-  if (window.__mpPoseLandmarker) return window.__mpPoseLandmarker;
-  if (window.__mpPoseLoading) return null;
-  window.__mpPoseLoading = true;
+// One shared load: concurrent callers wait for the same promise. A failed load
+// is not cached, so the next mount retries.
+let _mpLoad: Promise<MPPoseLandmarker | null> | null = null;
 
+function loadMediaPipe(): Promise<MPPoseLandmarker | null> {
+  if (window.__mpPoseLandmarker) return Promise.resolve(window.__mpPoseLandmarker);
+  if (!_mpLoad) _mpLoad = loadMediaPipeOnce().finally(() => { _mpLoad = null; });
+  return _mpLoad;
+}
+
+async function loadMediaPipeOnce(): Promise<MPPoseLandmarker | null> {
+  window.__mpPoseLoading = true;
   try {
     // Dynamically import from CDN — avoids bundling the 4 MB WASM
     const module = await import(
@@ -90,6 +97,7 @@ export class NvCameraFusion extends LitElement {
   private _rafId = 0;
   private _landmarker: MPPoseLandmarker | null = null;
   private _lastTs = 0;
+  private _detectFailures = 0;
 
   static styles = css`
     :host { display: block; }
@@ -125,53 +133,76 @@ export class NvCameraFusion extends LitElement {
     }
   `;
 
+  /** Bumped on every mount and unmount; an async start that sees a newer
+   *  generation after an await stops its own stream and gives up. */
+  private _generation = 0;
+
   override async connectedCallback(): Promise<void> {
     super.connectedCallback();
-    await this._startCamera();
+    await this._startCamera(++this._generation);
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._generation++;
     this._stopCamera();
   }
 
-  private async _startCamera(): Promise<void> {
+  private async _startCamera(gen: number): Promise<void> {
+    const stale = (): boolean => gen !== this._generation;
+    let stream: MediaStream;
     try {
-      this._stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 640, height: 480, facingMode: 'user' },
         audio: false,
       });
-      cameraActive.value = true;
-      this._camError = '';
-      pushLog('ok', '🎥 Camera started — loading MediaPipe…');
-
-      // Attach stream to video element after render
-      await this.updateComplete;
-      const video = this.renderRoot.querySelector('video') as HTMLVideoElement;
-      if (video) {
-        video.srcObject = this._stream;
-        await video.play();
-      }
-
-      // Load MediaPipe (may take a few seconds)
-      this._phase = 'loading-model';
-      this._landmarker = await loadMediaPipe();
-      if (this._landmarker) {
-        this._mpReady = true;
-        this._phase = 'running';
-        pushLog('ok', '🤖 MediaPipe Pose ready — hybrid fusion active');
-        this._startDetectionLoop();
-      } else {
-        this._phase = 'model-failed';
-        pushLog('warn', '⚠️ MediaPipe unavailable — WiFi-only mode');
-        cameraConfidence.value = 0;
-      }
     } catch (e) {
+      if (stale()) return;
       this._phase = 'denied';
       this._camError = (e instanceof Error) ? e.message : 'Camera access denied';
       cameraActive.value = false;
       cameraConfidence.value = 0;
       pushLog('warn', `📷 Camera unavailable: ${this._camError} — using WiFi mode`);
+      return;
+    }
+    if (stale()) { stream.getTracks().forEach(t => t.stop()); return; }
+    this._stream = stream;
+    cameraActive.value = true;
+    this._camError = '';
+    pushLog('ok', '🎥 Camera started — loading MediaPipe…');
+
+    try {
+      // Attach stream to video element after render
+      await this.updateComplete;
+      const video = this.renderRoot.querySelector('video') as HTMLVideoElement;
+      if (video && !stale()) {
+        video.srcObject = stream;
+        await video.play();
+      }
+    } catch (e) {
+      // Playback failed (e.g. autoplay policy); MediaPipe needs frames, so stop here.
+      if (stale()) return;
+      this._stopCamera();
+      this._phase = 'denied';
+      this._camError = (e instanceof Error) ? e.message : 'Video playback failed';
+      return;
+    }
+
+    // Load MediaPipe (may take a few seconds)
+    if (stale()) return;
+    this._phase = 'loading-model';
+    const landmarker = await loadMediaPipe();
+    if (stale()) return;
+    this._landmarker = landmarker;
+    if (landmarker) {
+      this._mpReady = true;
+      this._phase = 'running';
+      pushLog('ok', '🤖 MediaPipe Pose ready — hybrid fusion active');
+      this._startDetectionLoop();
+    } else {
+      this._phase = 'model-failed';
+      pushLog('warn', '⚠️ MediaPipe unavailable — WiFi-only mode');
+      cameraConfidence.value = 0;
     }
   }
 
@@ -179,8 +210,10 @@ export class NvCameraFusion extends LitElement {
     cancelAnimationFrame(this._rafId);
     this._stream?.getTracks().forEach(t => t.stop());
     this._stream = null;
-    this._landmarker?.close();
+    // The landmarker is shared through window.__mpPoseLandmarker and reused on
+    // the next mount, so it is not closed here.
     this._landmarker = null;
+    this._personInFrame = false;
     cameraActive.value = false;
     cameraConfidence.value = 0;
     cameraPersons.value = [];
@@ -205,9 +238,17 @@ export class NvCameraFusion extends LitElement {
 
       try {
         const result = this._landmarker.detectForVideo(video, now);
+        this._detectFailures = 0;
         this._processResult(result);
       } catch {
-        // Video frame not ready yet — skip
+        // A single frame can fail while the video warms up; many in a row means
+        // the detector is not working, so clear the pose rather than freeze it.
+        if (++this._detectFailures === 30) {
+          cameraPersons.value = [];
+          cameraConfidence.value = 0;
+          this._personInFrame = false;
+          this._phase = 'model-failed';
+        }
       }
 
       this._rafId = requestAnimationFrame(detect);

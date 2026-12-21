@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  cameraActive, cameraConfidence, cameraPersons, fusedPersons, wifiPersons,
+  cameraActive, cameraConfidence, cameraPersons, fusedPersons, fusionMode, wifiPersons,
   type FusionPerson,
 } from './appStore';
 import {
@@ -34,6 +34,7 @@ describe('fusion with placeholder WiFi persons', () => {
     cameraConfidence.value = 0.5; // blend zone
     cameraActive.value = true;
     startFusionEngine();
+    expect(fusionMode.value).toBe('blend'); // 0.5 lies between the 0.30 and 0.70 thresholds
     const fused = fusedPersons.value[0];
     expect(fused.placeholder).toBeFalsy();
     expect(fused.keypoints[0].x).toBe(10);

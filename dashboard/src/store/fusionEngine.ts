@@ -140,7 +140,7 @@ function runFusion(): void {
       } else if (cam) {
         result.push({ ...cam, source: 'blend' });
       } else if (wif) {
-        result.push({ ...wif, source: 'blend' });
+        result.push({ ...wif, source: wif.placeholder ? 'wifi' : 'blend' });
       }
     }
 
@@ -191,7 +191,7 @@ export function parseWifiPersons(data: unknown): void {
             confidence: typeof k.confidence === 'number' ? k.confidence : 0.5,
           };
         })
-      : generateFallbackKeypoints(i, count);
+      : generateFallbackKeypoints(i, Math.min(Math.max(count, rawPersons.length), 3));
 
     return {
       id: typeof person.id === 'number' ? person.id : i + 1,
