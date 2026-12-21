@@ -1,25 +1,40 @@
 # WeView
 
-**A fork of [RuView](https://github.com/ruvnet/RuView) by [ruvnet](https://github.com/ruvnet) and contributors**, currently synced to upstream commit [`ac57340`](https://github.com/ruvnet/RuView/commit/ac573401e290f894bae13bf01d4b7cbda71b5995) (December 2026). The sensing platform (firmware, Rust crates, signal processing, architecture records) is **upstream's work, not mine**. This section lists what I added while running it on a 3-node ESP32-S3 mesh.
+**A fork of [RuView](https://github.com/ruvnet/RuView) by [ruvnet](https://github.com/ruvnet) and contributors**, synced to upstream commit [`ac57340`](https://github.com/ruvnet/RuView/commit/ac573401e290f894bae13bf01d4b7cbda71b5995) (2 December 2026). The sensing platform (firmware, Rust crates, signal processing, architecture records) is **upstream's work, not mine**. This repository was created as a copy, so GitHub does not label it as a fork; RuView's full commit history is kept, with my commits on top.
 
-<!-- Add a photo of your hardware setup and a short screen recording here. -->
+All my changes, as commits on top of upstream: [compare `ac57340...main`](https://github.com/muhammadghiffari/weview/compare/ac573401e290f894bae13bf01d4b7cbda71b5995...main).
 
-## What I added
+![Landing page of the browser demos](docs/fork/media/landing.png)
 
-| Area | What it does |
-| --- | --- |
-| Camera-assisted counting | The browser runs MediaPipe and posts a person count to `POST /api/v1/camera-hint`; the server blends it into the WiFi count for 2 seconds. |
-| Web pages | [Landing page](ui/weview.html), [3D observatory](ui/observatory-3d.html) and a [MediaPipe pose demo](ui/pose-fusion-weview.html), next to RuView's own pages. |
-| NVSim dashboard | Webcam pose component, skeleton overlay and a camera/WiFi fusion store. |
-| Field setup | [Windows + WSL2 guide](docs/fork/esp32-3-node-windows.md), UDP bridge and provisioning script for three ESP32-S3 nodes. |
+## My contribution
 
-Every change as commits: [compare with upstream](https://github.com/muhammadghiffari/weview/compare/ac573401e290f894bae13bf01d4b7cbda71b5995...main). Commit trailers record AI assistance.
+### Added by me
 
-In May 2026 I also patched a room-calibration deadlock I hit on my boards. Upstream has since fixed it, so this fork now uses upstream's code.
+- **Camera-assisted person count.** `POST /api/v1/camera-hint` in [`main.rs`](v2/crates/wifi-densepose-sensing-server/src/main.rs) takes a person count from the browser and, for 2 seconds, uses it instead of the WiFi count above 0.80 confidence, or weights it 70/30 above 0.50. About 60 lines and 2 unit tests; not validated, no measurement shows it improves accuracy.
+- **Windows + WSL2 field setup.** A [guide](docs/fork/esp32-3-node-windows.md), a UDP bridge ([`scripts/wsl_udp_bridge.py`](scripts/wsl_udp_bridge.py)) and a provisioning script ([`reprovision-all.ps1`](firmware/esp32-csi-node/reprovision-all.ps1)) for running ESP32-S3 nodes behind a Windows hotspot.
+- **NVSim dashboard webcam overlay.** A webcam pose component ([`nv-camera-fusion.ts`](dashboard/src/components/nv-camera-fusion.ts)), a skeleton overlay ([`nv-pose-overlay.ts`](dashboard/src/components/nv-pose-overlay.ts)) and a camera/WiFi fusion store ([`fusionEngine.ts`](dashboard/src/store/fusionEngine.ts), with [unit tests](dashboard/src/store/fusionEngine.test.ts)). A person the server reports without keypoints is drawn dashed and labelled "placeholder".
+- **Three browser demo pages with simulated data:** a [landing page](ui/weview.html), a [3D observatory](ui/observatory-3d.html) and a [webcam pose demo](ui/pose-fusion-weview.html). Simulated values are labelled as such on screen.
+- **CI for this fork.** [`fork-ci.yml`](.github/workflows/fork-ci.yml) replaces upstream's 39 workflows: it runs the sensing-server tests and the dashboard build on push and pull request, with no schedule and no secrets.
+
+### Not mine
+
+- Everything else in this repository is RuView, by ruvnet and contributors, under the MIT license.
+- In May 2026 I patched a room-calibration deadlock on my boards. Upstream fixed it later, so this fork dropped my patch and uses upstream's code.
+- My commits carry a `Co-Authored-By` trailer because AI tools helped write them.
+
+## Hardware
+
+I built and ran a 3-node ESP32-S3 setup in May 2026 on an older RuView base. It has **not** been re-tested on the current base: the boards have since been split up and only one node is available now. Nothing in this README was measured on hardware with the current code.
+
+## Measured results: none yet
+
+I have not measured presence or person-count accuracy, so this README claims none. When I record sessions with the remaining board, the results will go here as recorded: per-count accuracy, a confusion matrix, the accuracy of always guessing the most common count as a baseline, and the number of nodes, sessions and dates.
 
 ## Demo
 
-[weview-kappa.vercel.app](https://weview-kappa.vercel.app/) runs in the browser only. **No WiFi hardware is involved:** sensing data is simulated and any pose comes from your webcam.
+[weview-kappa.vercel.app](https://weview-kappa.vercel.app/) runs in the browser only. **No WiFi hardware is involved in these browser demos: sensing data is simulated and any pose comes from your webcam.** The NVSim dashboard is not part of the hosted site.
+
+To connect the 3D observatory to a sensing server on your machine, start the server as below and open `http://localhost:8080/ui/observatory-3d.html?ws=ws://localhost:8765/ws/sensing` (or choose Settings → Data → Live WebSocket). The pose demo accepts the same `?ws=` parameter; its WiFi skeleton stays simulated either way.
 
 ## Run it
 
@@ -28,7 +43,7 @@ git clone https://github.com/muhammadghiffari/weview.git
 cd weview && git submodule update --init
 cd v2
 cargo run -p wifi-densepose-sensing-server --no-default-features -- --source simulate
-# open http://localhost:8080/ui/weview.html
+# http://localhost:8080/health, then open http://localhost:8080/ui/weview.html
 ```
 
 ```bash
@@ -36,16 +51,19 @@ cargo test -p wifi-densepose-sensing-server --no-default-features   # from v2/
 cd ../dashboard && npm ci && npm run build
 ```
 
-With hardware, follow the [field setup guide](docs/fork/esp32-3-node-windows.md).
+I ran these on Ubuntu 24.04 (WSL2) with Rust 1.89 and Node 22 on 22 December 2026: 1156 tests passed, 0 failed, the build exited 0, and the server answered `/health` with `"source":"simulated"`. The sensing server needs the OpenSSL development headers (`libssl-dev` and `pkg-config` on Ubuntu).
+
+With hardware, follow the [field setup guide](docs/fork/esp32-3-node-windows.md) (not re-tested on the current base; see [Hardware](#hardware)).
 
 ## Known limitations
 
-- I have not measured presence or person-count accuracy, so I claim none.
-- The move to the December 2026 code base was checked with tests and synthetic packets, not yet re-tested on the boards.
-- With camera confidence above 0.8, the reported count is the camera's, not WiFi's.
-- When CSI reports a count without keypoints, my dashboard overlay draws a placeholder skeleton.
+- No accuracy has been measured; see [Measured results](#measured-results-none-yet).
+- The move to the December 2026 code base was checked with the Rust tests only, not on the boards.
+- With camera confidence above 0.80, the reported count is the camera's, not WiFi's.
 - `/api/v1/camera-hint` is open unless `RUVIEW_API_TOKEN` is set.
-- The NVSim dashboard is not part of the hosted demo yet.
+- The webcam pose in the pose demo and the dashboard was checked with Chromium's fake camera only, not with a person in front of a real webcam.
+- RuView's 2D observatory page (`ui/observatory.html`) probes local servers on load, so the hosted copy logs failed requests in the browser console.
+- The NVSim dashboard is not part of the hosted demo.
 
 ## License
 
