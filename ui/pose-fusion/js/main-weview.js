@@ -1,12 +1,16 @@
 /**
- * WeView — Dual-Modal Pose Estimation (v5 — MediaPipe integration)
- * Real webcam pose via MediaPipe Pose Landmarker + simulated CSI fusion.
+ * WeView — webcam pose demo (MediaPipe) next to a simulated WiFi (CSI) pose.
+ *
+ * Real: the webcam skeleton, computed in this tab by MediaPipe Pose Landmarker.
+ * Simulated: everything on the WiFi side (CSI heatmap, RSSI, WiFi skeleton).
+ * The WiFi skeleton is always a placeholder and is drawn dashed and labelled.
+ * A local sensing server is only contacted when the user asks for it
+ * (Connect button, or ?ws=ws://localhost:8765/ws/sensing in the URL).
  */
 
 import { CsiSimulator } from './csi-simulator.js?v=13';
-import { FusionEngine } from './fusion-engine.js?v=13';
 import { CanvasRenderer } from './canvas-renderer.js?v=13';
-import { KEYPOINT_NAMES, SKELETON_CONNECTIONS } from './pose-decoder.js?v=13';
+import { KEYPOINT_NAMES } from './pose-decoder.js?v=13';
 
 // === MediaPipe CDN ===
 const MP_VISION_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -29,7 +33,6 @@ const latency = { video: 0, csi: 0, fusion: 0, total: 0 };
 
 // === Components ===
 const csiSimulator = new CsiSimulator({ subcarriers: 52, timeWindow: 56 });
-const fusionEngine = new FusionEngine(128);
 const renderer = new CanvasRenderer();
 
 // === DOM Elements ===
@@ -63,7 +66,11 @@ const latVideoEl = document.getElementById('lat-video');
 const latCsiEl = document.getElementById('lat-csi');
 const latFusionEl = document.getElementById('lat-fusion');
 const latTotalEl = document.getElementById('lat-total');
-const crossModalEl = document.getElementById('cross-modal-sim');
+const poseStateEl = document.getElementById('pose-state');
+const promptTextEl = document.getElementById('camera-prompt-text');
+const csiBadgeEl = document.getElementById('csi-source-badge');
+const rssiBadgeEl = document.getElementById('rssi-source-badge');
+const backendEl = document.getElementById('cnn-backend');
 
 const rssiBarEl = document.getElementById('rssi-bar');
 const rssiValueEl = document.getElementById('rssi-value');
@@ -77,13 +84,25 @@ const RSSI_HISTORY_MAX = 80;
 let lastMpKeypoints = null;
 let lastMpConfidence = 0;
 let cameraActive = false;
+let mpFailed = false;
+let lastPersonSeen = 0;   // performance.now() of the last frame with a person
+
+// ── Visible state line (camera denied, model loading, no person) ─────────────
+
+function setPoseState(text, warn = false) {
+  if (!poseStateEl) return;
+  if (poseStateEl.textContent !== text) poseStateEl.textContent = text;
+  poseStateEl.classList.toggle('warn', warn);
+}
 
 // ── MediaPipe Loader ──────────────────────────────────────────────────────────
 
 async function loadMediaPipe() {
   if (poseLandmarker || mpLoading) return;
   mpLoading = true;
-  statusLabel.textContent = 'LOADING MP...';
+  mpFailed = false;
+  statusLabel.textContent = 'LOADING MODEL';
+  if (backendEl) backendEl.textContent = 'MediaPipe Pose Landmarker (lite), loading…';
 
   try {
     const vision = await import(/* @vite-ignore */ `${MP_VISION_CDN}/vision_bundle.mjs`);
@@ -94,13 +113,13 @@ async function loadMediaPipe() {
       runningMode: 'VIDEO',
       numPoses: 1,
     });
-    console.log('[PoseFusion] MediaPipe Pose Landmarker ready');
-    const backendEl = document.getElementById('cnn-backend');
-    if (backendEl) backendEl.textContent = 'MediaPipe Pose (WASM+GPU)';
+    statusLabel.textContent = 'CAMERA ON';
+    if (backendEl) backendEl.textContent = 'MediaPipe Pose Landmarker (lite), running in this tab';
   } catch (e) {
-    console.error('[PoseFusion] MediaPipe load failed:', e);
-    const backendEl = document.getElementById('cnn-backend');
-    if (backendEl) backendEl.textContent = 'MediaPipe failed — motion fallback';
+    mpFailed = true;
+    console.warn('[PoseFusion] MediaPipe did not load:', e && e.message ? e.message : e);
+    statusLabel.textContent = 'NO MODEL';
+    if (backendEl) backendEl.textContent = 'MediaPipe Pose Landmarker did not load';
   } finally {
     mpLoading = false;
   }
@@ -151,7 +170,11 @@ function mediapipeToKeypoints(landmarks) {
 
 async function startCamera() {
   cameraPrompt.style.display = 'none';
+  setPoseState('Requesting camera access…');
   try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw Object.assign(new Error('This browser does not expose a camera API (it needs HTTPS or localhost).'), { name: 'NotSupportedError' });
+    }
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
       audio: false,
@@ -159,22 +182,39 @@ async function startCamera() {
     webcamEl.srcObject = stream;
     await webcamEl.play();
     cameraActive = true;
+    lastPersonSeen = performance.now();
     statusDot.classList.remove('offline');
     statusLabel.textContent = 'CAMERA ON';
     resizeCanvases();
     // Load MediaPipe in background
     loadMediaPipe();
   } catch (err) {
-    console.error('[PoseFusion] Camera failed:', err);
+    const name = err && err.name ? err.name : 'Error';
+    const reason = name === 'NotAllowedError' ? 'Camera access was denied.'
+      : name === 'NotFoundError' ? 'No camera was found.'
+      : name === 'NotReadableError' ? 'The camera is in use by another app.'
+      : (err && err.message) || 'The camera could not be started.';
+    console.warn('[PoseFusion] Camera unavailable:', name);
+    setPoseState('');
     cameraPrompt.style.display = 'flex';
-    cameraPrompt.querySelector('p').textContent = 'Camera access denied. Try CSI-only mode.';
+    promptTextEl.textContent = `${reason} Allow camera access in the browser and try again, or choose "WiFi only (simulated)".`;
+    promptTextEl.classList.add('error');
+    startCameraBtn.textContent = 'Try again';
+    statusLabel.textContent = 'NO CAMERA';
   }
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 
+async function connectServer(url) {
+  if (!url) return;
+  connectWsBtn.textContent = 'Connecting…';
+  const ok = await csiSimulator.connectLive(url);
+  connectWsBtn.textContent = ok ? 'Socket open' : 'Not reachable';
+  connectWsBtn.classList.toggle('active', ok);
+}
+
 function init() {
-  console.log('[PoseFusion] init v5 — MediaPipe integration');
   resizeCanvases();
   window.addEventListener('resize', resizeCanvases);
 
@@ -182,33 +222,22 @@ function init() {
   startCameraBtn.addEventListener('click', startCamera);
   pauseBtn.addEventListener('click', () => {
     isPaused = !isPaused;
-    pauseBtn.textContent = isPaused ? '▶ Resume' : '⏸ Pause';
+    pauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
+    pauseBtn.setAttribute('aria-pressed', String(isPaused));
   });
   confSlider.addEventListener('input', (e) => {
     confidenceThreshold = parseFloat(e.target.value);
     confValue.textContent = confidenceThreshold.toFixed(2);
   });
 
-  connectWsBtn.addEventListener('click', async () => {
-    const url = wsUrlInput.value.trim();
-    if (!url) return;
-    connectWsBtn.textContent = 'Connecting...';
-    const ok = await csiSimulator.connectLive(url);
-    connectWsBtn.textContent = ok ? '✓ Connected' : 'Connect';
-    if (ok) connectWsBtn.classList.add('active');
-  });
-
-  // Auto-connect to local sensing server
-  const defaultWsUrl = 'ws://localhost:8765/ws/sensing';
-  if (wsUrlInput) wsUrlInput.value = defaultWsUrl;
-  csiSimulator.connectLive(defaultWsUrl).then(ok => {
-    if (ok && connectWsBtn) {
-      connectWsBtn.textContent = '✓ Server connected';
-      connectWsBtn.classList.add('active');
-      statusLabel.textContent = 'SERVER CONNECTED';
-      statusDot.classList.remove('offline');
-    }
-  });
+  // The sensing server is only contacted on request: the Connect button or ?ws=<url>.
+  connectWsBtn.addEventListener('click', () => connectServer(wsUrlInput.value.trim()));
+  wsUrlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') connectServer(wsUrlInput.value.trim()); });
+  const wsParam = new URLSearchParams(window.location.search).get('ws');
+  if (wsParam && /^wss?:\/\//.test(wsParam)) {
+    wsUrlInput.value = wsParam;
+    connectServer(wsParam);
+  }
 
   updateModeUI();
   startTime = performance.now() / 1000;
@@ -219,7 +248,7 @@ function init() {
 function updateModeUI() {
   const needsVideo = mode !== 'csi';
   cameraPrompt.style.display = (needsVideo && !cameraActive) ? 'flex' : 'none';
-  const labelMap = { dual: 'DUAL FUSION', video: 'VIDEO ONLY', csi: 'CSI ONLY' };
+  const labelMap = { dual: 'DUAL', video: 'WEBCAM ONLY', csi: 'WIFI ONLY (SIMULATED)' };
   const modeLabel = document.getElementById('mode-label');
   const promptLabel = document.getElementById('prompt-mode-label');
   if (modeLabel) modeLabel.textContent = labelMap[mode] || mode;
@@ -270,8 +299,9 @@ function mainLoop(timestamp) {
               videoConfidence = videoKeypoints.reduce((s, k) => s + k.confidence, 0) / videoKeypoints.length;
               lastMpKeypoints = videoKeypoints;
               lastMpConfidence = videoConfidence;
+              lastPersonSeen = now;
 
-              // Feed to CSI simulator for correlated demo
+              // Drive the simulator from the webcam so the simulated side moves with you
               const noseKp = videoKeypoints[0];
               csiSimulator.updatePersonState(
                 videoConfidence > 0.3 ? 1.0 : 0,
@@ -279,6 +309,10 @@ function mainLoop(timestamp) {
                 videoConfidence
               );
             }
+          } else {
+            // Nobody in frame: drop the last pose instead of freezing it on screen
+            lastMpKeypoints = null;
+            lastMpConfidence = 0;
           }
         } catch (e) { /* skip frame */ }
         latency.video = performance.now() - t0;
@@ -298,6 +332,8 @@ function mainLoop(timestamp) {
       const csiFrame = csiSimulator.nextFrame(elapsed);
 
       // Generate synthetic CSI-based keypoints (simulated through-wall pose)
+      // WiFi-only mode has no camera input, so the simulator gets a simulated person.
+      if (mode === 'csi') csiSimulator.updatePersonState(1.0, 0.5, 0.5, 0.3);
       const csiPresence = csiSimulator.personPresence || 0;
       if (csiPresence > 0.1) {
         csiKeypoints = generateCsiKeypoints(elapsed, csiPresence);
@@ -316,42 +352,28 @@ function mainLoop(timestamp) {
     let finalKeypoints = null;
 
     if ((mode === 'dual' || mode === 'video') && videoKeypoints) {
-      // HONEST MODE: Only draw what the camera actually sees.
-      // If joints have confidence 0 (suppressed lower body), they stay invisible.
-      // CSI can slightly refine VISIBLE joints only (dual mode).
-      if (mode === 'dual' && csiKeypoints) {
-        finalKeypoints = videoKeypoints.map((vk, i) => {
-          if (vk.confidence < 0.15) {
-            // This joint is not visible — keep it invisible, ignore CSI
-            return { x: vk.x, y: vk.y, confidence: 0, name: vk.name };
-          }
-          const ck = csiKeypoints[i];
-          if (!ck) return vk;
-          return {
-            x: vk.x * 0.92 + ck.x * 0.08,
-            y: vk.y * 0.92 + ck.y * 0.08,
-            confidence: vk.confidence,
-            name: vk.name,
-          };
-        });
-      } else {
-        finalKeypoints = videoKeypoints;
-      }
+      // Only draw what the camera sees. Simulated WiFi keypoints are never
+      // mixed into measured webcam joints; hidden joints stay hidden.
+      finalKeypoints = videoKeypoints;
     } else if (mode === 'dual' && !videoKeypoints && csiKeypoints) {
       finalKeypoints = csiKeypoints;
     } else if (mode === 'csi') {
       finalKeypoints = csiKeypoints;
     }
+    const placeholderPose = !!finalKeypoints && finalKeypoints === csiKeypoints;
 
     latency.fusion = performance.now() - t0f;
 
     // ── Render Skeleton ──
-    const labelMap = { dual: 'DUAL FUSION', video: 'VIDEO ONLY', csi: 'CSI ONLY' };
+    // The simulated WiFi skeleton is a placeholder: dashed limbs and a label.
+    skeletonCtx.setLineDash(placeholderPose ? [6, 5] : []);
     renderer.drawSkeleton(skeletonCtx, finalKeypoints || [], skeletonCanvas.width, skeletonCanvas.height, {
       minConfidence: confidenceThreshold,
-      color: mode === 'csi' ? 'amber' : 'green',
-      label: labelMap[mode],
+      color: placeholderPose ? 'amber' : 'green',
     });
+    skeletonCtx.setLineDash([]);
+    if (placeholderPose) drawPlaceholderLabel(skeletonCtx, finalKeypoints, skeletonCanvas.width, skeletonCanvas.height);
+    updatePoseState(videoKeypoints);
 
     // ── Render Embedding Space ──
     updateEmbeddingViz(embeddingCtx, videoKeypoints, csiKeypoints, finalKeypoints);
@@ -382,23 +404,9 @@ function mainLoop(timestamp) {
     latFusionEl.textContent = `${latency.fusion.toFixed(1)}ms`;
     latTotalEl.textContent = `${latency.total.toFixed(1)}ms`;
 
-    // Cross-modal similarity (cosine between video and CSI keypoint vectors)
-    if (videoKeypoints && csiKeypoints) {
-      const sim = computeKeypointSimilarity(videoKeypoints, csiKeypoints);
-      crossModalEl.textContent = sim.toFixed(3);
-    }
-
-    // RuVector attention stats (simulated for UI)
-    const rvEnergyEl = document.getElementById('rv-energy');
-    const rvRefineEl = document.getElementById('rv-refine');
-    const rvImpactEl = document.getElementById('rv-impact');
-    if (rvEnergyEl) rvEnergyEl.textContent = (fc * 1.2).toFixed(2);
-    if (rvRefineEl) rvRefineEl.textContent = (latency.fusion * 0.8).toFixed(1) + 'px';
-    if (rvImpactEl) rvImpactEl.textContent = Math.round(fc * 100) + '%';
-    if (fc > 0.1) document.querySelectorAll('.rv-stage').forEach(el => el.classList.add('active'));
-
     // RSSI
     updateRssi(csiSimulator.rssiDbm);
+    updateSourceBadges();
 
   } catch (err) {
     if (!_loopErrorShown) {
@@ -444,16 +452,49 @@ function generateCsiKeypoints(elapsed, presence) {
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
 
-function computeKeypointSimilarity(kpsA, kpsB) {
-  let dotP = 0, magA = 0, magB = 0;
-  const n = Math.min(kpsA.length, kpsB.length);
-  for (let i = 0; i < n; i++) {
-    dotP += kpsA[i].x * kpsB[i].x + kpsA[i].y * kpsB[i].y;
-    magA += kpsA[i].x ** 2 + kpsA[i].y ** 2;
-    magB += kpsB[i].x ** 2 + kpsB[i].y ** 2;
+function drawPlaceholderLabel(ctx, kps, width, height) {
+  const anchor = kps[0];
+  if (!anchor) return;
+  const text = 'placeholder · simulated WiFi pose';
+  const x = Math.min(Math.max(anchor.x * width, 120), width - 120);
+  const y = Math.max(anchor.y * height - 28, 18);
+  ctx.save();
+  ctx.globalAlpha = 1;
+  // The canvas is mirrored with CSS (scaleX(-1)); flip the text back so it reads normally.
+  ctx.translate(x, y);
+  ctx.scale(-1, 1);
+  ctx.font = '600 12px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 14;
+  ctx.fillStyle = 'rgba(8, 12, 20, 0.85)';
+  ctx.fillRect(-w / 2, -10, w, 20);
+  ctx.fillStyle = '#ffb020';
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
+function updatePoseState(videoKeypoints) {
+  if (mode === 'csi') return setPoseState('WiFi only: the dashed skeleton is simulated, not measured.');
+  if (!cameraActive) return setPoseState('');
+  if (mpLoading) return setPoseState('Loading the MediaPipe pose model…');
+  if (mpFailed) return setPoseState('The pose model did not load (offline or blocked CDN). The video still shows, without a skeleton.', true);
+  if (poseLandmarker && !videoKeypoints && performance.now() - lastPersonSeen > 1000) {
+    return setPoseState('No person in frame. Step back so your head and shoulders are visible.');
   }
-  const denom = Math.sqrt(magA) * Math.sqrt(magB);
-  return denom > 0 ? dotP / denom : 0;
+  return setPoseState('');
+}
+
+let _badgeLive = null;
+function updateSourceBadges() {
+  const live = csiSimulator.isLive === true;
+  if (live === _badgeLive) return;
+  _badgeLive = live;
+  for (const el of [csiBadgeEl, rssiBadgeEl]) {
+    if (!el) continue;
+    el.textContent = live ? 'LIVE' : 'SIMULATED';
+    el.classList.toggle('live', live);
+  }
 }
 
 // Simple embedding viz from keypoint positions
