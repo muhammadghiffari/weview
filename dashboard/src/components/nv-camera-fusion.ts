@@ -1,13 +1,15 @@
 /**
  * nv-camera-fusion.ts — Webcam + MediaPipe Pose Estimation Component
  *
- * Automatically starts the webcam on mount (auto-consent with getUserMedia),
- * runs MediaPipe Pose via CDN, converts landmarks to FusionPerson signals,
- * and updates cameraPersons / cameraConfidence / cameraActive in the store.
+ * Mounted only after the user turns the camera on in the sidebar. It asks for
+ * the webcam with getUserMedia (the browser shows its permission prompt),
+ * runs MediaPipe Pose via CDN, converts landmarks to COCO-17 FusionPerson
+ * signals, and updates cameraPersons / cameraConfidence / cameraActive.
  *
  * The video feed is hidden by default (privacy) but can be toggled visible.
- * The component is invisible — it has no visual output of its own; the
- * nv-pose-overlay component reads the store signals to draw the stickman.
+ * The component renders one status line (requesting camera, camera denied,
+ * loading the pose model, no person in frame); the nv-pose-overlay component
+ * reads the store signals to draw the stickman.
  */
 import { LitElement, html, css } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
@@ -15,7 +17,7 @@ import {
   cameraPersons, cameraConfidence, cameraActive, pushLog,
   type FusionPerson, type FusionKeypoint,
 } from '../store/appStore';
-import { KP_NAMES } from '../store/fusionEngine';
+import { mediapipeToCoco } from '../store/fusionEngine';
 
 // ── MediaPipe types (loaded from CDN) ────────────────────────────────────────
 
@@ -81,6 +83,8 @@ export class NvCameraFusion extends LitElement {
   @state() private _camError = '';
   @state() private _showPreview = false;
   @state() private _mpReady = false;
+  @state() private _phase: 'requesting' | 'loading-model' | 'running' | 'model-failed' | 'denied' = 'requesting';
+  @state() private _personInFrame = false;
 
   private _stream: MediaStream | null = null;
   private _rafId = 0;
@@ -111,10 +115,13 @@ export class NvCameraFusion extends LitElement {
       padding: 2px 6px;
       border-radius: 4px;
     }
-    .error {
+    .status {
       font-size: 11px;
-      color: var(--warn);
+      color: var(--ink-2);
       padding: 4px 0;
+    }
+    .status.error {
+      color: var(--warn);
     }
   `;
 
@@ -147,16 +154,20 @@ export class NvCameraFusion extends LitElement {
       }
 
       // Load MediaPipe (may take a few seconds)
+      this._phase = 'loading-model';
       this._landmarker = await loadMediaPipe();
       if (this._landmarker) {
         this._mpReady = true;
+        this._phase = 'running';
         pushLog('ok', '🤖 MediaPipe Pose ready — hybrid fusion active');
         this._startDetectionLoop();
       } else {
+        this._phase = 'model-failed';
         pushLog('warn', '⚠️ MediaPipe unavailable — WiFi-only mode');
         cameraConfidence.value = 0;
       }
     } catch (e) {
+      this._phase = 'denied';
       this._camError = (e instanceof Error) ? e.message : 'Camera access denied';
       cameraActive.value = false;
       cameraConfidence.value = 0;
@@ -208,36 +219,29 @@ export class NvCameraFusion extends LitElement {
   private _processResult(result: PoseLandmarkerResult): void {
     const poses = result.landmarks ?? [];
 
-    // Calculate overall camera confidence from average landmark visibility
+    // Calculate overall camera confidence from average landmark visibility.
+    // MediaPipe returns 33 landmarks; mediapipeToCoco picks the COCO-17 ones
+    // so BONE_PAIRS connects the right joints.
     let totalVis = 0;
     let totalKps = 0;
-    const persons: FusionPerson[] = poses.slice(0, 3).map((landmarks, personIdx) => {
-      const keypoints: FusionKeypoint[] = landmarks.slice(0, 17).map((lm, i) => {
-        const vis = lm.visibility ?? 0;
-        totalVis += vis;
-        totalKps++;
-        return {
-          name: KP_NAMES[i] ?? `kp_${i}`,
-          // MediaPipe returns normalized 0..1; scale to 640×480 viewport
-          x: (1 - lm.x) * 640, // mirror x for front-facing
-          y: lm.y * 480,
-          z: lm.z,
-          confidence: vis,
-        };
-      });
-
-      return {
+    const persons: FusionPerson[] = [];
+    poses.slice(0, 3).forEach((landmarks, personIdx) => {
+      const keypoints: FusionKeypoint[] = mediapipeToCoco(landmarks);
+      if (!keypoints.length) return;
+      for (const k of keypoints) { totalVis += k.confidence; totalKps++; }
+      persons.push({
         id: personIdx + 1,
-        source: 'camera' as const,
+        source: 'camera',
         confidence: keypoints.reduce((s, k) => s + k.confidence, 0) / keypoints.length,
         keypoints,
-      };
+      });
     });
 
     cameraPersons.value = persons;
     cameraConfidence.value = totalKps > 0
       ? Math.min(totalVis / totalKps, 1)
       : 0;
+    this._personInFrame = persons.length > 0;
   }
 
   togglePreview(): void {
@@ -268,7 +272,18 @@ export class NvCameraFusion extends LitElement {
         </div>
       ` : ''}
 
-      ${this._camError ? html`<div class="error">⚠ ${this._camError}</div>` : ''}
+      <div class=${this._phase === 'denied' || this._phase === 'model-failed' ? 'status error' : 'status'}
+        role="status" aria-live="polite">${this._statusText()}</div>
     `;
+  }
+
+  private _statusText(): string {
+    switch (this._phase) {
+      case 'requesting': return 'Waiting for camera permission…';
+      case 'denied': return `Camera unavailable (${this._camError}). Allow camera access in the browser to use the overlay.`;
+      case 'loading-model': return 'Camera on. Loading the MediaPipe pose model…';
+      case 'model-failed': return 'Camera on, but the pose model did not load (offline or blocked CDN).';
+      case 'running': return this._personInFrame ? 'Pose model running: person in frame.' : 'Pose model running: no person in frame.';
+    }
   }
 }

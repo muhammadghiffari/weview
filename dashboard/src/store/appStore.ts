@@ -110,6 +110,9 @@ export interface FusionPerson {
   source: 'camera' | 'wifi' | 'blend';
   confidence: number;
   keypoints: FusionKeypoint[];
+  /** True when the keypoints were made up in the browser (the server sent a
+   *  person count but no skeleton). Rendered dashed and labelled "placeholder". */
+  placeholder?: boolean;
 }
 
 /** Raw WiFi persons from backend WebSocket */
