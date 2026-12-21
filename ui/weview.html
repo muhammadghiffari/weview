@@ -3,20 +3,36 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#030712">
+    <meta name="description" content="WeView is a fork of RuView featuring interactive browser demos for webcam pose fusion, 3D observatory visualization, and 2D occupancy mapping using simulated WiFi sensing data.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="WeView | Spatial Intelligence Platform">
+    <meta property="og:description" content="Interactive browser demos for pose fusion, 3D human mesh visualization, and 2D spatial occupancy. No WiFi hardware is involved in these browser demos.">
+    <meta property="og:url" content="https://weview-kappa.vercel.app/">
+    <meta property="og:image" content="https://weview-kappa.vercel.app/assets/og-image.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="WeView preview showing the Rust ESP32 sensing setup and simulated browser demos">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="WeView | Spatial Intelligence Platform">
+    <meta name="twitter:description" content="Interactive browser demos for pose fusion, 3D observatory, and 2D occupancy mapping using simulated sensing data and webcam input.">
+    <meta name="twitter:image" content="https://weview-kappa.vercel.app/assets/og-image.png">
+    <meta name="twitter:image:alt" content="WeView preview showing the Rust ESP32 sensing setup and simulated browser demos">
     <title>WeView | Spatial Intelligence Platform</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+    <link rel="alternate icon" type="image/png" href="assets/WeView_Logo.png">
     <style>
         :root {
             --bg-color: #030712;
-            --text-primary: #f9fafb;
-            --text-secondary: #9ca3af;
-            --accent-1: #3b82f6; /* Blue */
-            --accent-2: #8b5cf6; /* Purple */
-            --accent-3: #10b981; /* Emerald */
-            --card-bg: rgba(17, 24, 39, 0.4); /* More transparent for glass effect */
-            --card-border: rgba(255, 255, 255, 0.05);
+            --surface-bg: rgba(15, 23, 42, 0.72);
+            --surface-border: rgba(148, 163, 184, 0.18);
+            --text-primary: #f8fafc;
+            --text-secondary: #cbd5e1;
+            --text-muted: #94a3b8;
+            --accent-1: #60a5fa; /* Blue */
+            --accent-2: #c4b5fd; /* Violet */
+            --accent-3: #6ee7b7; /* Emerald */
+            --focus-ring: #93c5fd;
         }
 
         * {
@@ -25,83 +41,99 @@
             box-sizing: border-box;
         }
 
+        html {
+            overflow-x: hidden;
+        }
+
         body {
-            font-family: 'Inter', sans-serif;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             background-color: var(--bg-color);
             color: var(--text-primary);
-            line-height: 1.6;
+            line-height: 1.55;
             overflow-x: hidden;
             min-height: 100vh;
             display: flex;
             flex-direction: column;
         }
 
-        /* --- Animated Background --- */
+        a:focus-visible,
+        button:focus-visible {
+            outline: 2px solid var(--focus-ring);
+            outline-offset: 3px;
+        }
+
+        .skip-link {
+            position: absolute;
+            left: -9999px;
+            top: 0.75rem;
+            z-index: 100;
+            background: #93c5fd;
+            color: #030712;
+            font-weight: 700;
+            font-size: 0.875rem;
+            padding: 0.5rem 0.9rem;
+            border-radius: 0.5rem;
+            text-decoration: none;
+        }
+
+        .skip-link:focus {
+            left: 1rem;
+        }
+
+        /* --- Background --- */
         .bg-container {
             position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            z-index: -1;
+            inset: 0;
+            z-index: -2;
             overflow: hidden;
-            background: radial-gradient(circle at 50% 50%, #0a1128 0%, #030712 100%);
+            background: radial-gradient(circle at 50% 25%, #0a142e 0%, #030712 100%);
+            pointer-events: none;
         }
 
         .blob {
             position: absolute;
+            border-radius: 50%;
             filter: blur(80px);
-            opacity: 0.5;
-            animation: float 20s infinite ease-in-out alternate;
+            opacity: 0.45;
+            will-change: transform;
         }
 
         .blob-1 {
-            top: -10%;
-            left: -10%;
-            width: 50vw;
-            height: 50vw;
-            background: radial-gradient(circle, rgba(59,130,246,0.3) 0%, transparent 70%);
-            animation-delay: 0s;
+            top: -12%;
+            left: -8%;
+            width: 46vw;
+            height: 46vw;
+            background: radial-gradient(circle, rgba(59, 130, 246, 0.28) 0%, transparent 70%);
         }
 
         .blob-2 {
-            bottom: -20%;
+            bottom: -18%;
             right: -10%;
-            width: 60vw;
-            height: 60vw;
-            background: radial-gradient(circle, rgba(139,92,246,0.25) 0%, transparent 70%);
-            animation-delay: -5s;
+            width: 54vw;
+            height: 54vw;
+            background: radial-gradient(circle, rgba(139, 92, 246, 0.24) 0%, transparent 70%);
         }
 
         .blob-3 {
-            top: 40%;
-            left: 40%;
-            width: 40vw;
-            height: 40vw;
-            background: radial-gradient(circle, rgba(16,185,129,0.15) 0%, transparent 70%);
-            animation-delay: -10s;
+            top: 38%;
+            left: 38%;
+            width: 36vw;
+            height: 36vw;
+            background: radial-gradient(circle, rgba(16, 185, 129, 0.14) 0%, transparent 70%);
         }
 
-        @keyframes float {
-            0% { transform: translate(0, 0) scale(1); }
-            50% { transform: translate(5%, 5%) scale(1.1); }
-            100% { transform: translate(-5%, 10%) scale(0.9); }
-        }
-
-        /* --- Grid Overlay --- */
         .grid-overlay {
             position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            background-image: linear-gradient(var(--card-border) 1px, transparent 1px),
-                              linear-gradient(90deg, var(--card-border) 1px, transparent 1px);
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(148, 163, 184, 0.055) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
             background-size: 40px 40px;
-            opacity: 0.3;
+            opacity: 0.45;
             z-index: -1;
-            mask-image: radial-gradient(circle at center, black 30%, transparent 80%);
-            -webkit-mask-image: radial-gradient(circle at center, black 30%, transparent 80%);
+            mask-image: radial-gradient(circle at center, black 35%, transparent 85%);
+            -webkit-mask-image: radial-gradient(circle at center, black 35%, transparent 85%);
+            pointer-events: none;
         }
 
         /* --- Header --- */
@@ -112,22 +144,44 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 2rem 5%;
+            gap: 1rem;
+            padding: 0.75rem 5%;
             z-index: 10;
         }
 
         .logo {
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            gap: 12px;
+            gap: 0.65rem;
             text-decoration: none;
             color: inherit;
+            border-radius: 0.5rem;
+            min-width: 0;
+        }
+
+        .logo-marks {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            flex-shrink: 0;
+        }
+
+        .svg-mark {
+            width: 32px;
+            height: 32px;
+            flex-shrink: 0;
         }
 
         .pi-logo {
-            height: 36px;
-            width: auto;
-            filter: drop-shadow(0 0 10px rgba(16, 185, 129, 0.4));
+            width: 32px;
+            height: 32px;
+            padding: 2px;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            object-fit: contain;
+            flex-shrink: 0;
+            filter: drop-shadow(0 0 8px rgba(16, 185, 129, 0.35));
         }
 
         .logo-wordmark {
@@ -137,488 +191,607 @@
         }
 
         .logo-name {
-            font-size: 1.4rem;
+            font-size: 1.3rem;
             font-weight: 700;
-            letter-spacing: -0.5px;
+            letter-spacing: -0.03em;
             line-height: 1;
+            color: var(--text-primary);
         }
-        
+
         .logo-name span {
             color: var(--accent-1);
         }
 
         .logo-by {
-            font-size: 0.65rem;
+            font-size: 0.6875rem;
             color: var(--text-secondary);
-            letter-spacing: 0.08em;
-            line-height: 1;
+            letter-spacing: 0.06em;
+            line-height: 1.1;
             text-transform: uppercase;
         }
 
         .nav-right {
             display: flex;
             align-items: center;
-            gap: 24px;
+            gap: 1rem;
+            flex-shrink: 0;
         }
 
         .nav-link {
-            font-size: 0.8rem;
+            font-size: 0.875rem;
             color: var(--text-secondary);
             text-decoration: none;
-            letter-spacing: 0.04em;
-            transition: color 0.2s;
-            font-weight: 500;
+            font-weight: 600;
+            padding: 0.35rem 0.5rem;
+            border-radius: 0.4rem;
+            transition: color 0.2s ease, background-color 0.2s ease;
         }
 
         .nav-link:hover {
             color: var(--text-primary);
+            background-color: rgba(148, 163, 184, 0.12);
         }
 
         .badge {
-            font-size: 0.7rem;
-            color: rgba(59, 130, 246, 0.8);
-            border: 1px solid rgba(59, 130, 246, 0.2);
-            background: rgba(59, 130, 246, 0.1);
-            padding: 4px 12px;
-            border-radius: 50px;
-            letter-spacing: 0.05em;
+            font-size: 0.75rem;
+            color: #bfdbfe;
+            border: 1px solid rgba(96, 165, 250, 0.35);
+            background: rgba(59, 130, 246, 0.16);
+            padding: 0.3rem 0.75rem;
+            border-radius: 999px;
+            letter-spacing: 0.02em;
             font-weight: 600;
+            white-space: nowrap;
+        }
+
+        /* --- Main --- */
+        main {
+            flex: 1;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
         }
 
         /* --- Hero Section --- */
         .hero {
             text-align: center;
-            padding: 6rem 5% 4rem;
-            max-width: 900px;
+            padding: 0.65rem 5% 0.85rem;
+            max-width: 960px;
             margin: 0 auto;
             z-index: 10;
         }
 
         .hero h1 {
-            font-size: clamp(2.5rem, 6vw, 4.5rem);
-            font-weight: 700;
+            font-size: clamp(1.85rem, 3.8vw, 2.75rem);
+            font-weight: 800;
             line-height: 1.1;
-            margin-bottom: 1.5rem;
-            letter-spacing: -1px;
-        }
-
-        .text-gradient {
-            background: linear-gradient(to right, var(--text-primary), var(--text-secondary));
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+            margin-bottom: 0.45rem;
+            letter-spacing: -0.03em;
+            color: var(--text-primary);
         }
 
         .text-gradient-accent {
-            background: linear-gradient(to right, var(--accent-1), var(--accent-2));
+            background: linear-gradient(90deg, #34d399 0%, #60a5fa 52%, #c4b5fd 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             display: inline-block;
         }
 
-        .hero p {
-            font-size: clamp(1rem, 2vw, 1.25rem);
+        .hero-subtitle {
+            font-size: clamp(0.92rem, 1.4vw, 1.02rem);
             color: var(--text-secondary);
-            margin-bottom: 3rem;
-            max-width: 700px;
+            margin-bottom: 0.65rem;
+            max-width: 680px;
             margin-inline: auto;
+        }
+
+        .sim-notice {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.6rem;
+            background: rgba(15, 23, 42, 0.86);
+            border: 1px solid rgba(251, 191, 36, 0.42);
+            border-radius: 0.75rem;
+            padding: 0.5rem 0.95rem;
+            font-size: 0.85rem;
+            color: var(--text-primary);
+            text-align: left;
+            max-width: 780px;
+            line-height: 1.4;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+        }
+
+        .sim-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #fbbf24;
+            flex-shrink: 0;
         }
 
         /* --- Cards Section --- */
         .demos-container {
-            display: flex;
-            justify-content: center;
-            gap: 2rem;
-            padding: 0 5% 6rem;
-            flex-wrap: wrap;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 1.1rem;
+            padding: 0.15rem 5% 0.9rem;
             z-index: 10;
+            width: 100%;
             max-width: 1200px;
             margin: 0 auto;
         }
 
         .demo-card {
-            background: var(--card-bg);
-            border: 1px solid var(--card-border);
-            border-radius: 1.5rem;
-            padding: 2.5rem;
-            width: 100%;
-            max-width: 350px;
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
+            background: var(--surface-bg);
+            border: 1px solid var(--surface-border);
+            border-radius: 1.1rem;
+            padding: 1.1rem 1.25rem;
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
             text-decoration: none;
             color: inherit;
-            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease, background-color 0.25s ease;
             position: relative;
             overflow: hidden;
             display: flex;
             flex-direction: column;
-            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
         }
 
         .demo-card::before {
             content: '';
             position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: radial-gradient(800px circle at var(--mouse-x) var(--mouse-y), rgba(255,255,255,0.06), transparent 40%);
-            opacity: 0;
-            transition: opacity 0.4s ease;
-            pointer-events: none;
-            z-index: 0;
-        }
-
-        .demo-card::after {
-            content: '';
-            position: absolute;
             inset: 0;
-            border-radius: 1.5rem;
-            padding: 1px;
-            background: radial-gradient(400px circle at var(--mouse-x) var(--mouse-y), rgba(255,255,255,0.3), transparent 40%);
-            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-            -webkit-mask-composite: xor;
-            mask-composite: exclude;
+            background: radial-gradient(480px circle at var(--mouse-x, 50%) var(--mouse-y, 50%), rgba(255, 255, 255, 0.06), transparent 45%);
             opacity: 0;
-            transition: opacity 0.4s ease;
+            transition: opacity 0.3s ease;
             pointer-events: none;
-            z-index: 0;
         }
 
-        .demo-card:hover {
-            transform: translateY(-10px);
-            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
-            border-color: transparent; /* Hide static border, show dynamic glow */
+        .demo-card:hover,
+        .demo-card:focus-visible {
+            transform: translateY(-4px);
+            box-shadow: 0 18px 36px rgba(0, 0, 0, 0.42);
+            border-color: rgba(148, 163, 184, 0.42);
+            background: rgba(15, 23, 42, 0.88);
         }
 
         .demo-card:hover::before,
-        .demo-card:hover::after {
+        .demo-card:focus-visible::before {
             opacity: 1;
         }
 
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin-bottom: 0.55rem;
+            position: relative;
+            z-index: 1;
+        }
+
         .card-icon {
-            width: 60px;
-            height: 60px;
-            border-radius: 1rem;
+            width: 40px;
+            height: 40px;
+            border-radius: 0.7rem;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 1.5rem;
-            margin-bottom: 1.5rem;
-            position: relative;
-            z-index: 1;
+            flex-shrink: 0;
         }
 
         .card-1 .card-icon {
-            background: rgba(59, 130, 246, 0.15);
+            background: rgba(59, 130, 246, 0.16);
             color: var(--accent-1);
-            border: 1px solid rgba(59, 130, 246, 0.3);
-            box-shadow: 0 0 20px rgba(59, 130, 246, 0.2);
+            border: 1px solid rgba(96, 165, 250, 0.35);
         }
 
         .card-2 .card-icon {
-            background: rgba(139, 92, 246, 0.15);
+            background: rgba(139, 92, 246, 0.16);
             color: var(--accent-2);
-            border: 1px solid rgba(139, 92, 246, 0.3);
-            box-shadow: 0 0 20px rgba(139, 92, 246, 0.2);
+            border: 1px solid rgba(196, 181, 253, 0.35);
         }
 
         .card-3 .card-icon {
-            background: rgba(16, 185, 129, 0.15);
+            background: rgba(16, 185, 129, 0.16);
             color: var(--accent-3);
-            border: 1px solid rgba(16, 185, 129, 0.3);
-            box-shadow: 0 0 20px rgba(16, 185, 129, 0.2);
+            border: 1px solid rgba(110, 231, 183, 0.35);
         }
 
-        .demo-card h3 {
-            font-size: 1.5rem;
-            font-weight: 600;
-            margin-bottom: 1rem;
-            position: relative;
-            z-index: 1;
+        .demo-card h2 {
+            font-size: 1.22rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            letter-spacing: -0.01em;
         }
 
         .demo-card p {
             color: var(--text-secondary);
-            font-size: 0.95rem;
-            margin-bottom: 1.5rem;
+            font-size: 0.875rem;
+            margin-bottom: 0.7rem;
             position: relative;
             z-index: 1;
             flex-grow: 1;
-            line-height: 1.6;
+            line-height: 1.46;
         }
 
         .tech-stack {
             display: flex;
-            gap: 0.5rem;
-            margin-bottom: 2rem;
+            gap: 0.4rem;
+            margin-bottom: 0.7rem;
             flex-wrap: wrap;
             position: relative;
             z-index: 1;
         }
 
         .tech-badge {
-            background: rgba(255,255,255,0.05);
-            border: 1px solid rgba(255,255,255,0.1);
-            padding: 0.2rem 0.6rem;
-            border-radius: 4px;
-            font-size: 0.7rem;
+            background: rgba(148, 163, 184, 0.12);
+            border: 1px solid rgba(148, 163, 184, 0.24);
+            padding: 0.18rem 0.55rem;
+            border-radius: 0.35rem;
+            font-size: 0.72rem;
             color: var(--text-secondary);
-            font-weight: 500;
-            letter-spacing: 0.5px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
         }
 
         .card-footer {
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            gap: 0.5rem;
-            font-weight: 500;
+            gap: 0.45rem;
+            font-size: 0.9rem;
+            font-weight: 600;
             position: relative;
             z-index: 1;
-            transition: gap 0.3s ease;
+            transition: gap 0.2s ease;
         }
-        
+
         .card-1 .card-footer { color: var(--accent-1); }
         .card-2 .card-footer { color: var(--accent-2); }
         .card-3 .card-footer { color: var(--accent-3); }
-        .card-4 .card-footer { color: #f59e0b; }
 
-        .card-4 .card-icon {
-            background: rgba(245, 158, 11, 0.15);
-            color: #f59e0b;
-            border: 1px solid rgba(245, 158, 11, 0.3);
-            box-shadow: 0 0 20px rgba(245, 158, 11, 0.2);
-        }
-
-        .demo-card:hover .card-footer {
-            gap: 0.75rem;
+        .demo-card:hover .card-footer,
+        .demo-card:focus-visible .card-footer {
+            gap: 0.7rem;
         }
 
         .arrow {
-            transition: transform 0.3s ease;
+            transition: transform 0.2s ease;
         }
 
-        .demo-card:hover .arrow {
-            transform: translateX(4px);
+        .demo-card:hover .arrow,
+        .demo-card:focus-visible .arrow {
+            transform: translateX(3px);
+        }
+
+        /* --- What is real, what is simulated --- */
+        .reality-section {
+            width: 100%;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 5% 0.85rem;
+            z-index: 10;
+        }
+
+        .reality-box {
+            background: var(--surface-bg);
+            border: 1px solid var(--surface-border);
+            border-radius: 0.95rem;
+            padding: 0.75rem 1.15rem;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+
+        .reality-heading {
+            font-size: 0.8rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-secondary);
+            margin-bottom: 0.45rem;
+        }
+
+        .reality-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 1rem 1.75rem;
+        }
+
+        .reality-item h3 {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 0.25rem;
+        }
+
+        .reality-item p {
+            font-size: 0.86rem;
+            color: var(--text-secondary);
+            line-height: 1.48;
+        }
+
+        .reality-item a {
+            color: var(--accent-1);
+            font-weight: 600;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+
+        .reality-item a:hover {
+            color: #bfdbfe;
+        }
+
+        .reality-item code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.8rem;
+            background: rgba(148, 163, 184, 0.14);
+            color: #e2e8f0;
+            padding: 0.08rem 0.35rem;
+            border-radius: 0.25rem;
+        }
+
+        .status-pill {
+            display: inline-block;
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            padding: 0.12rem 0.45rem;
+            border-radius: 999px;
+        }
+
+        .status-real {
+            color: #a7f3d0;
+            background: rgba(16, 185, 129, 0.18);
+            border: 1px solid rgba(52, 211, 153, 0.35);
+        }
+
+        .status-sim {
+            color: #fde68a;
+            background: rgba(245, 158, 11, 0.16);
+            border: 1px solid rgba(251, 191, 36, 0.35);
         }
 
         /* --- Footer --- */
         footer {
             margin-top: auto;
             text-align: center;
-            padding: 2rem;
+            padding: 0.65rem 5%;
             color: var(--text-secondary);
-            font-size: 0.875rem;
-            border-top: 1px solid var(--card-border);
+            font-size: 0.85rem;
+            border-top: 1px solid var(--surface-border);
+            background: rgba(3, 7, 18, 0.6);
             z-index: 10;
         }
 
-        /* Responsive */
-        @media (max-width: 768px) {
+        footer a {
+            color: var(--accent-1);
+            font-weight: 600;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+
+        footer a:hover {
+            color: #bfdbfe;
+        }
+
+        /* --- Responsive --- */
+        @media (max-width: 1023px) {
             .demos-container {
-                flex-direction: column;
-                align-items: center;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
             }
-            .demo-card {
-                max-width: 100%;
+            .demo-card:nth-child(3) {
+                grid-column: 1 / -1;
+                max-width: calc(50% - 0.625rem);
+                width: 100%;
+                justify-self: center;
+            }
+        }
+
+        @media (max-width: 680px) {
+            header {
+                padding: 0.9rem 5%;
+            }
+            .nav-right {
+                gap: 0.6rem;
+            }
+            .badge {
+                font-size: 0.6875rem;
+                padding: 0.25rem 0.6rem;
+            }
+            .hero {
+                padding: 1rem 5% 1rem;
+            }
+            .sim-notice {
+                font-size: 0.84rem;
+                padding: 0.6rem 0.85rem;
+            }
+            .demos-container {
+                grid-template-columns: 1fr;
+                gap: 1rem;
+            }
+            .demo-card:nth-child(3) {
+                grid-column: auto;
+                max-width: none;
+            }
+            .reality-grid {
+                grid-template-columns: 1fr;
+                gap: 0.85rem;
+            }
+        }
+
+        @media (max-width: 400px) {
+            .logo-by {
+                display: none;
+            }
+            .badge {
+                display: none;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .demo-card,
+            .card-footer,
+            .arrow,
+            .nav-link {
+                transition: none;
+            }
+            .demo-card:hover,
+            .demo-card:focus-visible {
+                transform: none;
             }
         }
     </style>
 </head>
 <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
 
-    <!-- Animated Background Elements -->
-    <div class="bg-container">
+    <div class="bg-container" aria-hidden="true">
         <div class="blob blob-1"></div>
         <div class="blob blob-2"></div>
         <div class="blob blob-3"></div>
     </div>
-    <div class="grid-overlay"></div>
+    <div class="grid-overlay" aria-hidden="true"></div>
 
     <header>
-        <a href="index.html" class="logo">
-            <img src="assets/WeView_Logo.png" alt="Pi" class="pi-logo" onerror="this.style.display='none';">
+        <a href="weview.html" class="logo">
+            <span class="logo-marks">
+                <svg class="svg-mark" width="32" height="32" viewBox="0 0 64 64" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="hdr-grad" x1="8" y1="54" x2="56" y2="10" gradientUnits="userSpaceOnUse">
+                            <stop offset="0%" stop-color="#10b981"/>
+                            <stop offset="52%" stop-color="#3b82f6"/>
+                            <stop offset="100%" stop-color="#8b5cf6"/>
+                        </linearGradient>
+                    </defs>
+                    <rect x="2" y="2" width="60" height="60" rx="14" fill="#030712" stroke="#1e293b" stroke-width="2.5"/>
+                    <path d="M18 19 C26 11, 38 11, 46 19" fill="none" stroke="url(#hdr-grad)" stroke-width="3.2" stroke-linecap="round" opacity="0.6"/>
+                    <path d="M23 24 C28 19, 36 19, 41 24" fill="none" stroke="url(#hdr-grad)" stroke-width="3.2" stroke-linecap="round" opacity="0.85"/>
+                    <path d="M15 31 H49" fill="none" stroke="url(#hdr-grad)" stroke-width="5.2" stroke-linecap="round"/>
+                    <path d="M25 31 V47 C25 50 22 51 19.5 50" fill="none" stroke="url(#hdr-grad)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M39 31 V44.5 C39 48.5 41.5 50.5 46 49.5" fill="none" stroke="url(#hdr-grad)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <img src="assets/WeView_Logo.png" alt="WeView woven wave pi logo" class="pi-logo" width="32" height="32">
+            </span>
             <div class="logo-wordmark">
                 <span class="logo-name">We<span>View</span></span>
                 <span class="logo-by">Spatial Intelligence</span>
             </div>
         </a>
-        <div class="nav-right">
-            <a class="nav-link" href="https://github.com/muhammadghiffari/weview" target="_blank" rel="noopener">GitHub</a>
-            <span class="badge">Live Demo</span>
-        </div>
+        <nav class="nav-right" aria-label="Header navigation">
+            <a class="nav-link" href="https://github.com/muhammadghiffari/weview" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <span class="badge">Browser Demos</span>
+        </nav>
     </header>
 
-    <main>
-        <section class="hero">
-            <h1 class="text-gradient">Experience <br><span class="text-gradient-accent">Spatial Intelligence</span></h1>
-            <p>Explore our interactive demonstrations showcasing human pose estimation, vital sign monitoring, and spatial reasoning directly in your browser.</p>
-            <p><strong>No WiFi hardware is involved in these browser demos:</strong> sensing data is simulated and any pose comes from your webcam.</p>
+    <main id="main-content">
+        <section class="hero" aria-labelledby="hero-title">
+            <h1 id="hero-title">Experience <span class="text-gradient-accent">Spatial Intelligence</span></h1>
+            <p class="hero-subtitle">Explore interactive demonstrations showcasing human pose estimation, 3D human mesh visualization, and 2D spatial occupancy directly in your browser.</p>
+            <div class="sim-notice" role="note">
+                <span class="sim-dot" aria-hidden="true"></span>
+                <span><strong>No WiFi hardware is involved in these browser demos:</strong> sensing data is simulated and any pose comes from your webcam.</span>
+            </div>
         </section>
 
-        <section class="demos-container">
+        <section class="demos-container" aria-label="Interactive browser demonstrations">
             <!-- The NVSim card returns once CI builds dashboard/ into ui/nvsim/. -->
 
-             <!-- Pose Fusion -->
+            <!-- Pose Fusion -->
             <a href="pose-fusion-weview.html" class="demo-card card-2">
-                <div class="card-icon">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg>
+                <div class="card-header">
+                    <div class="card-icon" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg>
+                    </div>
+                    <h2>Pose Fusion</h2>
                 </div>
-                <h3>Pose Fusion</h3>
-                <p>Dual-modal computer vision demonstration. Utilizes MediaPipe WebAssembly to perform real-time optical pose tracking and keypoint extraction directly from your webcam.</p>
+                <p>Dual-modal demonstration using MediaPipe WebAssembly for optical pose tracking from your webcam alongside simulated WiFi-side pose data.</p>
                 <div class="tech-stack">
                     <span class="tech-badge">WASM</span>
                     <span class="tech-badge">MediaPipe</span>
                     <span class="tech-badge">Canvas API</span>
                 </div>
                 <div class="card-footer">
-                    Launch Demo <span class="arrow">&rarr;</span>
+                    Launch Demo <span class="arrow" aria-hidden="true">&rarr;</span>
                 </div>
             </a>
-            
+
             <!-- Observatory 3D -->
             <a href="observatory-3d.html" class="demo-card card-1">
-                <div class="card-icon">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+                <div class="card-header">
+                    <div class="card-icon" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+                    </div>
+                    <h2>Observatory 3D</h2>
                 </div>
-                <h3>Observatory 3D</h3>
-                <p>Fully interactive 3D environment rendering human body meshes. Features Realistic, DensePose, and X-Ray rendering modes with real-time HUD integration.</p>
+                <p>Interactive 3D scene rendering human body meshes in Realistic, DensePose, and X-Ray views with a HUD overlay and simulated fallback stream.</p>
                 <div class="tech-stack">
                     <span class="tech-badge">WebGL</span>
                     <span class="tech-badge">Three.js</span>
                     <span class="tech-badge">WebSockets</span>
                 </div>
                 <div class="card-footer">
-                    Launch Demo <span class="arrow">&rarr;</span>
+                    Launch Demo <span class="arrow" aria-hidden="true">&rarr;</span>
                 </div>
             </a>
 
             <!-- Observatory 2D -->
             <a href="observatory.html" class="demo-card card-3">
-                <div class="card-icon">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
+                <div class="card-header">
+                    <div class="card-icon" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
+                    </div>
+                    <h2>Observatory 2D</h2>
                 </div>
-                <h3>Observatory 2D</h3>
-                <p>Classic top-down floor plan visualization. Provides a lightweight, high-performance view of occupancy heatmaps, tracking paths, and signal telemetry.</p>
+                <p>Top-down floor plan visualization displaying simulated occupancy heatmaps, tracking paths, and signal telemetry in a lightweight view.</p>
                 <div class="tech-stack">
                     <span class="tech-badge">Vanilla JS</span>
                     <span class="tech-badge">Rust Backend</span>
                 </div>
                 <div class="card-footer">
-                    Launch Demo <span class="arrow">&rarr;</span>
+                    Launch Demo <span class="arrow" aria-hidden="true">&rarr;</span>
                 </div>
             </a>
+        </section>
 
+        <section class="reality-section" aria-labelledby="reality-title">
+            <div class="reality-box">
+                <h2 id="reality-title" class="reality-heading">What is real, what is simulated</h2>
+                <div class="reality-grid">
+                    <div class="reality-item">
+                        <h3><span class="status-pill status-real">Real</span> Rust sensing server &amp; ESP32 setup</h3>
+                        <p>The Rust <code>wifi-densepose-sensing-server</code> and 3-node ESP32-S3 CSI mesh described in the <a href="https://github.com/muhammadghiffari/weview#readme" target="_blank" rel="noopener noreferrer">README</a> process real WiFi Channel State Information when run locally with hardware.</p>
+                    </div>
+                    <div class="reality-item">
+                        <h3><span class="status-pill status-sim">Simulated</span> Everything in the browser demos</h3>
+                        <p>Everything in the browser demos above uses synthetic sensing streams; Pose Fusion adds optional optical keypoints from your local webcam.</p>
+                    </div>
+                </div>
+            </div>
         </section>
     </main>
 
     <footer>
-        <p>WeView is a fork of <a href="https://github.com/ruvnet/RuView" target="_blank" rel="noopener" style="color:inherit">RuView</a> by ruvnet and contributors &middot; MIT License</p>
+        <p>WeView is a fork of <a href="https://github.com/ruvnet/RuView" target="_blank" rel="noopener noreferrer">RuView</a> by ruvnet and contributors &middot; MIT License</p>
     </footer>
 
-    <!-- GSAP Animation Library -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
     <script>
-        document.addEventListener("DOMContentLoaded", (event) => {
-            const tl = gsap.timeline();
-
-            // Animate Header
-            tl.from("header", {
-                y: -50,
-                opacity: 0,
-                duration: 0.8,
-                ease: "power3.out"
-            });
-
-            // Floating animation for the Pi Logo
-            gsap.to(".pi-logo", {
-                y: -5,
-                duration: 2,
-                repeat: -1,
-                yoyo: true,
-                ease: "sine.inOut"
-            });
-
-            // Animate Hero Section
-            tl.from(".hero h1", {
-                y: 30,
-                opacity: 0,
-                duration: 0.8,
-                ease: "power3.out"
-            }, "-=0.4");
-            
-            tl.from(".hero p", {
-                y: 20,
-                opacity: 0,
-                duration: 0.8,
-                ease: "power3.out"
-            }, "-=0.6");
-
-            // Stagger Animate Cards
-            // clearProps ensures GSAP removes all inline styles after animation
-            // so cards don't get stuck invisible
-            gsap.set(".demo-card", { opacity: 1, y: 0 }); // ensure visible first
-            tl.fromTo(".demo-card",
-                { y: 50, opacity: 0 },
-                {
-                    y: 0,
-                    opacity: 1,
-                    duration: 0.8,
-                    stagger: 0.15,
-                    ease: "back.out(1.2)",
-                    clearProps: "all"  // clean up inline styles after done
-                },
-            "-=0.4");
-
-            // Interactive hover for cards using GSAP
+        document.addEventListener("DOMContentLoaded", () => {
+            const container = document.querySelector(".demos-container");
             const cards = document.querySelectorAll(".demo-card");
-            
-            // Mouse tracking spotlight inside cards
-            document.querySelector('.demos-container').onmousemove = e => {
-                for(const card of cards) {
-                    const rect = card.getBoundingClientRect(),
-                          x = e.clientX - rect.left,
-                          y = e.clientY - rect.top;
-                    
-                    card.style.setProperty("--mouse-x", `${x}px`);
-                    card.style.setProperty("--mouse-y", `${y}px`);
-                }
-            };
-
-            cards.forEach(card => {
-                card.addEventListener("mouseenter", () => {
-                    gsap.to(card, { scale: 1.03, y: -5, boxShadow: "0 20px 40px rgba(0,0,0,0.4)", duration: 0.3, ease: "power2.out" });
-                    gsap.to(card.querySelector(".card-icon"), { scale: 1.1, rotation: 5, duration: 0.3, ease: "back.out(2)" });
-                    gsap.to(card.querySelector(".arrow"), { x: 5, duration: 0.3 });
+            if (container && cards.length) {
+                container.addEventListener("mousemove", (e) => {
+                    for (const card of cards) {
+                        const rect = card.getBoundingClientRect();
+                        card.style.setProperty("--mouse-x", `${e.clientX - rect.left}px`);
+                        card.style.setProperty("--mouse-y", `${e.clientY - rect.top}px`);
+                    }
                 });
-                card.addEventListener("mouseleave", () => {
-                    gsap.to(card, { scale: 1, y: 0, boxShadow: "none", duration: 0.3, ease: "power2.out" });
-                    gsap.to(card.querySelector(".card-icon"), { scale: 1, rotation: 0, duration: 0.3, ease: "power2.out" });
-                    gsap.to(card.querySelector(".arrow"), { x: 0, duration: 0.3 });
-                });
-            });
-
-            // Mouse Parallax for Background Blobs
-            const blobs = document.querySelectorAll(".blob");
-            window.addEventListener("mousemove", (e) => {
-                const x = (e.clientX / window.innerWidth - 0.5) * 2;
-                const y = (e.clientY / window.innerHeight - 0.5) * 2;
-                
-                gsap.to(blobs[0], { x: x * 30, y: y * 30, duration: 1, ease: "power1.out" });
-                gsap.to(blobs[1], { x: x * -40, y: y * -40, duration: 1.2, ease: "power1.out" });
-                gsap.to(blobs[2], { x: x * 20, y: y * -20, duration: 1.5, ease: "power1.out" });
-            });
-
-            // Magnetic Badge Effect
-            const badge = document.querySelector(".badge");
-            badge.addEventListener("mousemove", (e) => {
-                const rect = badge.getBoundingClientRect();
-                const x = e.clientX - rect.left - rect.width / 2;
-                const y = e.clientY - rect.top - rect.height / 2;
-                gsap.to(badge, { x: x * 0.3, y: y * 0.3, duration: 0.3, ease: "power2.out" });
-            });
-            badge.addEventListener("mouseleave", () => {
-                gsap.to(badge, { x: 0, y: 0, duration: 0.5, ease: "elastic.out(1, 0.3)" });
-            });
+            }
         });
     </script>
 </body>
