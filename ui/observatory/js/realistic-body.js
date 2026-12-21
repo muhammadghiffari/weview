@@ -37,8 +37,8 @@ export const DP_COLORS = {
 // Skin tone (subsurface approximation)
 const SKIN_COLOR   = 0xd4956a;
 const SKIN_EMISSIVE= 0x3a1a08;
-const CLOTH_COLOR  = 0x2a3a5a;
-const CLOTH_EMISSIVE=0x080c18;
+const CLOTH_COLOR  = 0x3a527a;
+const CLOTH_EMISSIVE=0x101828;
 
 function makeMat(mode, dpColor) {
   if (mode === 'densepose') {
@@ -107,9 +107,23 @@ export class RealisticBody {
     this._opacity  = 1.0;
     this._skeletonOpacity = 0.0;
 
-    // Build skeleton overlay (always built, visibility controlled)
+    // Build skeleton overlay (hidden until opacity > 0)
     this._skeletonGroup = new THREE.Group();
+    this._skeletonGroup.visible = false;
     this._group.add(this._skeletonGroup);
+
+    // Pre-allocated scratch math objects (avoid per-frame allocations)
+    this._up = new THREE.Vector3(0, 1, 0);
+    this._vecs = Array.from({ length: 17 }, () => new THREE.Vector3());
+    this._tmpDir = new THREE.Vector3();
+    this._tmpMid = new THREE.Vector3();
+    this._tmpShoulderMid = new THREE.Vector3();
+    this._tmpHipMid = new THREE.Vector3();
+    this._tmpSpineCenter = new THREE.Vector3();
+    this._tmpNeckBase = new THREE.Vector3();
+    this._tmpNeckTop = new THREE.Vector3();
+    this._tmpPelvisOffset = new THREE.Vector3(0, -0.06, 0);
+    this._tmpFootOffset = new THREE.Vector3(0, 0.025, 0.05);
 
     this._build();
   }
@@ -165,7 +179,7 @@ export class RealisticBody {
     });
     this._shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
     this._shadowMesh.rotation.x = -Math.PI / 2;
-    this._shadowMesh.position.y = 0.002;
+    this._shadowMesh.position.y = 0.006;
     this._group.add(this._shadowMesh);
   }
 
@@ -246,6 +260,7 @@ export class RealisticBody {
     this._boneMat.opacity  = skelOpacity;
     this._jointMat.opacity = skelOpacity;
     this._skeletonOpacity  = skelOpacity;
+    this._skeletonGroup.visible = skelOpacity > 0.001;
     // In xray mode make body segments very transparent
     if (mode === 'xray') {
       for (const seg of this._segments) {
@@ -264,8 +279,10 @@ export class RealisticBody {
   }
 
   setSkeletonOverlay(v) {
+    this._skeletonOpacity = v;
     this._boneMat.opacity  = v;
     this._jointMat.opacity = v;
+    this._skeletonGroup.visible = v > 0.001;
   }
 
   show(visible) {
@@ -295,19 +312,22 @@ export class RealisticBody {
     this._prevKps = this._kps;
 
     const k = this._kps;
-    const v = (i) => new THREE.Vector3(k[i][0], k[i][1], k[i][2]);
+    const vecs = this._vecs;
+    for (let i = 0; i < 17; i++) {
+      vecs[i].set(k[i][0], k[i][1], k[i][2]);
+    }
 
     // Helper: position+orient cylinder mesh between two keypoints
     const orientSeg = (mesh, pA, pB) => {
-      const dir = new THREE.Vector3().subVectors(pB, pA);
-      const len = dir.length();
-      const mid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
-      mesh.position.copy(mid);
+      this._tmpDir.subVectors(pB, pA);
+      const len = this._tmpDir.length();
+      this._tmpMid.addVectors(pA, pB).multiplyScalar(0.5);
+      mesh.position.copy(this._tmpMid);
       const origLen = mesh.userData._origLen || 0.3;
       mesh.scale.y = len / origLen;
-      const dirN = dir.clone().normalize();
-      if (dirN.lengthSq() > 0.001) {
-        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dirN);
+      if (len > 1e-4) {
+        this._tmpDir.divideScalar(len);
+        mesh.quaternion.setFromUnitVectors(this._up, this._tmpDir);
       }
     };
 
@@ -315,72 +335,74 @@ export class RealisticBody {
     this._head.position.set(k[0][0], k[0][1] + 0.06, k[0][2]);
 
     // ---- Neck ----
-    const noseP    = v(0);
-    const lShouP   = v(5);
-    const rShouP   = v(6);
-    const shoulderMid = new THREE.Vector3().addVectors(lShouP, rShouP).multiplyScalar(0.5);
-    const neckBase = shoulderMid.clone().lerp(noseP, 0.2);
-    orientSeg(this._neck, neckBase, noseP.clone().add(new THREE.Vector3(0,-0.1,0)));
+    const noseP       = vecs[0];
+    const lShouP      = vecs[5];
+    const rShouP      = vecs[6];
+    const shoulderMid = this._tmpShoulderMid.addVectors(lShouP, rShouP).multiplyScalar(0.5);
+    const neckBase    = this._tmpNeckBase.copy(shoulderMid).lerp(noseP, 0.2);
+    const neckTop     = this._tmpNeckTop.copy(noseP);
+    neckTop.y -= 0.1;
+    orientSeg(this._neck, neckBase, neckTop);
 
     // ---- Upper torso ----
-    const lHipP  = v(11);
-    const rHipP  = v(12);
-    const hipMid = new THREE.Vector3().addVectors(lHipP, rHipP).multiplyScalar(0.5);
-    const spineCenter = shoulderMid.clone().lerp(hipMid, 0.5);
-    this._upperTorso.position.copy(shoulderMid.clone().lerp(spineCenter, 0.5));
-    const torsoDir = new THREE.Vector3().subVectors(shoulderMid, hipMid).normalize();
-    this._upperTorso.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), torsoDir);
+    const lHipP       = vecs[11];
+    const rHipP       = vecs[12];
+    const hipMid      = this._tmpHipMid.addVectors(lHipP, rHipP).multiplyScalar(0.5);
+    const spineCenter = this._tmpSpineCenter.copy(shoulderMid).lerp(hipMid, 0.5);
+    this._upperTorso.position.copy(shoulderMid).lerp(spineCenter, 0.5);
+    this._tmpDir.subVectors(shoulderMid, hipMid);
+    const torsoLen = this._tmpDir.length();
+    if (torsoLen > 1e-4) {
+      this._tmpDir.divideScalar(torsoLen);
+      this._upperTorso.quaternion.setFromUnitVectors(this._up, this._tmpDir);
+    }
     const torsoH = shoulderMid.distanceTo(hipMid) * 0.55;
     this._upperTorso.scale.y = torsoH / 0.28;
     const torsoW = lShouP.distanceTo(rShouP) * 0.9;
     this._upperTorso.scale.x = torsoW / 0.44;
 
     // ---- Lower torso ----
-    this._lowerTorso.position.copy(hipMid.clone().lerp(spineCenter, 0.4));
+    this._lowerTorso.position.copy(hipMid).lerp(spineCenter, 0.4);
     this._lowerTorso.quaternion.copy(this._upperTorso.quaternion);
     this._lowerTorso.scale.set(torsoW / 0.36 * 0.85, torsoH / 0.24 * 0.5, 1);
 
     // ---- Pelvis ----
-    this._pelvis.position.copy(hipMid.clone().add(new THREE.Vector3(0, -0.06, 0)));
+    this._pelvis.position.copy(hipMid).add(this._tmpPelvisOffset);
     this._pelvis.scale.x = lHipP.distanceTo(rHipP) / 0.32;
 
     // ---- Arms ----
-    const lElbP = v(7); const lWriP = v(9);
-    const rElbP = v(8); const rWriP = v(10);
-    orientSeg(this._ua_l, lShouP, lElbP);
-    orientSeg(this._ua_r, rShouP, rElbP);
-    orientSeg(this._la_l, lElbP, lWriP);
-    orientSeg(this._la_r, rElbP, rWriP);
-    this._hand_l.position.set(k[9][0], k[9][1], k[9][2]);
-    this._hand_r.position.set(k[10][0], k[10][1], k[10][2]);
+    orientSeg(this._ua_l, lShouP, vecs[7]);
+    orientSeg(this._ua_r, rShouP, vecs[8]);
+    orientSeg(this._la_l, vecs[7], vecs[9]);
+    orientSeg(this._la_r, vecs[8], vecs[10]);
+    this._hand_l.position.copy(vecs[9]);
+    this._hand_r.position.copy(vecs[10]);
 
     // ---- Legs ----
-    const lKneP = v(13); const lAnkP = v(15);
-    const rKneP = v(14); const rAnkP = v(16);
-    orientSeg(this._th_l, lHipP, lKneP);
-    orientSeg(this._th_r, rHipP, rKneP);
-    orientSeg(this._sh_l, lKneP, lAnkP);
-    orientSeg(this._sh_r, rKneP, rAnkP);
+    orientSeg(this._th_l, lHipP, vecs[13]);
+    orientSeg(this._th_r, rHipP, vecs[14]);
+    orientSeg(this._sh_l, vecs[13], vecs[15]);
+    orientSeg(this._sh_r, vecs[14], vecs[16]);
     // Feet
-    this._foot_l.position.copy(v(15)).add(new THREE.Vector3(0, 0.025, 0.05));
-    this._foot_r.position.copy(v(16)).add(new THREE.Vector3(0, 0.025, 0.05));
+    this._foot_l.position.copy(vecs[15]).add(this._tmpFootOffset);
+    this._foot_r.position.copy(vecs[16]).add(this._tmpFootOffset);
 
     // Shadow at foot midpoint
-    const footMidX = (k[15][0] + k[16][0]) / 2;
-    const footMidZ = (k[15][2] + k[16][2]) / 2;
-    this._shadowMesh.position.set(footMidX, 0.002, footMidZ);
+    const footMidX = (k[15][0] + k[16][0]) * 0.5;
+    const footMidZ = (k[15][2] + k[16][2]) * 0.5;
+    this._shadowMesh.position.set(footMidX, 0.006, footMidZ);
 
-    // ---- Skeleton overlay ----
-    for (const bone of this._boneLines) {
-      const pA = v(bone.a), pB = v(bone.b);
-      const dir = new THREE.Vector3().subVectors(pB, pA);
-      const len = dir.length();
-      bone.mesh.position.copy(pA);
-      bone.mesh.scale.z = len;
-      bone.mesh.lookAt(pB);
-    }
-    for (let i = 0; i < 17; i++) {
-      this._jointMeshes[i].position.set(k[i][0], k[i][1], k[i][2]);
+    // ---- Skeleton overlay (skip work when hidden) ----
+    if (this._skeletonGroup.visible) {
+      for (const bone of this._boneLines) {
+        const pA = vecs[bone.a], pB = vecs[bone.b];
+        bone.mesh.position.copy(pA);
+        bone.mesh.scale.z = pA.distanceTo(pB);
+        bone.mesh.lookAt(pB);
+      }
+      for (let i = 0; i < 17; i++) {
+        this._jointMeshes[i].position.copy(vecs[i]);
+      }
     }
   }
 
@@ -389,6 +411,12 @@ export class RealisticBody {
       seg.mesh.geometry.dispose();
       seg.mat.dispose();
     }
+    for (const bone of this._boneLines) bone.mesh.geometry.dispose();
+    for (const joint of this._jointMeshes) joint.geometry.dispose();
+    this._boneMat?.dispose();
+    this._jointMat?.dispose();
+    this._shadowMesh?.geometry.dispose();
+    this._shadowMesh?.material.dispose();
     this._scene.remove(this._group);
   }
 }

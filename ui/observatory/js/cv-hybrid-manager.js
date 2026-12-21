@@ -321,13 +321,20 @@ export class CVHybridManager {
   // ---- DensePose UV canvas ----
 
   renderDensePoseCanvas(canvas, kps) {
-    if (!kps) return;
     const ctx = canvas.getContext('2d');
     const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Project 3D keypoints onto 2D canvas (front view, Y-up)
-    // Find bounding box
+    if (!kps || kps.length < 17) {
+      ctx.fillStyle = 'rgba(197,209,222,0.85)';
+      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('NO PERSON DETECTED', w * 0.5, h * 0.5);
+      ctx.textAlign = 'start';
+      return;
+    }
+
+    // Project 3D keypoints onto 2D canvas (front view, Y-up, aspect-preserving)
     let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity;
     for (const p of kps) {
       minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]);
@@ -335,10 +342,17 @@ export class CVHybridManager {
     }
     const rangeX = Math.max(0.5, maxX - minX);
     const rangeY = Math.max(1.0, maxY - minY);
-    const pad = 15;
+    const pad = 16;
+    const availW = Math.max(20, w - pad * 2);
+    const availH = Math.max(20, h - pad * 2 - 12);
+    const scale = Math.min(availW / rangeX, availH / rangeY);
+    const drawW = rangeX * scale;
+    const drawH = rangeY * scale;
+    const offX = (w - drawW) * 0.5;
+    const offY = (h - 12 - drawH) * 0.5;
 
-    const px = (i) => pad + ((kps[i][0] - minX) / rangeX) * (w - pad*2);
-    const py = (i) => h - pad - ((kps[i][1] - minY) / rangeY) * (h - pad*2);
+    const px = (i) => offX + (kps[i][0] - minX) * scale;
+    const py = (i) => offY + drawH - (kps[i][1] - minY) * scale;
 
     // Draw body segments as filled shapes
     const SEGMENTS = [
@@ -365,7 +379,8 @@ export class CVHybridManager {
 
     // Head ellipse
     const hx = px(0), hy = py(0);
-    const rx = (w - pad*2) * 0.12, ry = rx * 1.3;
+    const rx = Math.max(7, Math.min(18, scale * 0.11));
+    const ry = rx * 1.25;
     ctx.beginPath();
     ctx.ellipse(hx, hy, rx, ry, 0, 0, Math.PI*2);
     ctx.fillStyle = '#ffaa44aa';
@@ -374,8 +389,8 @@ export class CVHybridManager {
     ctx.fill(); ctx.stroke();
 
     // Labels
-    ctx.fillStyle = 'rgba(232,236,224,0.35)';
-    ctx.font = '8px JetBrains Mono, monospace';
-    ctx.fillText('FRONT VIEW', 4, h-4);
+    ctx.fillStyle = 'rgba(232,236,224,0.85)';
+    ctx.font = '9px JetBrains Mono, monospace';
+    ctx.fillText('FRONT VIEW', 6, h - 5);
   }
 }

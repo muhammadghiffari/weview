@@ -11,11 +11,12 @@ import { NebulaBackground } from './nebula-background.js';
 import { PostProcessing } from './post-processing.js';
 import { PoseSystem } from './pose-system.js';
 import { ScenarioProps } from './scenario-props.js';
-import { HudController, DEFAULTS, SETTINGS_VERSION, SCENARIO_NAMES } from './hud-controller.js';
+import { HudController, DEFAULTS, SETTINGS_VERSION } from './hud-controller.js';
 import { RealisticBody } from './realistic-body.js';
 import { CVHybridManager } from './cv-hybrid-manager.js';
 
 const MAX_BODIES = 4;
+const NARROW_BREAKPOINT_PX = 900;
 
 class Observatory3D {
   constructor() {
@@ -29,14 +30,15 @@ class Observatory3D {
       }
     } catch {}
 
-    // Renderer
+    // Renderer (capped DPR at 1.5 to reduce fillrate overdraw on HiDPI laptops)
     this._renderer = new THREE.WebGLRenderer({ canvas: this._canvas, antialias: true, powerPreference: 'high-performance' });
-    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this._renderer.setSize(window.innerWidth, window.innerHeight);
     this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this._renderer.toneMappingExposure = this.settings.exposure;
     this._renderer.shadowMap.enabled = true;
     this._renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this._renderer.info.autoReset = false;
 
     // Scene
     this._scene = new THREE.Scene();
@@ -51,12 +53,19 @@ class Observatory3D {
     // Controls
     this._controls = new OrbitControls(this._camera, this._canvas);
     this._controls.enableDamping = true;
-    this._controls.dampingFactor = 0.08;
+    this._controls.dampingFactor = 0.06;
+    this._controls.rotateSpeed = 0.75;
+    this._controls.zoomSpeed = 0.85;
     this._controls.minDistance = 2;
     this._controls.maxDistance = 25;
     this._controls.maxPolarAngle = Math.PI * 0.88;
     this._controls.target.set(0, 1, 0);
     this._controls.update();
+
+    this._cameraTransition = null;
+    this._camDesiredPos = new THREE.Vector3();
+    this._camDefaultTarget = new THREE.Vector3(0, 1, 0);
+    this._controls.addEventListener('start', () => { this._cameraTransition = null; });
 
     this._clock = new THREE.Clock();
 
@@ -69,6 +78,7 @@ class Observatory3D {
     // Build scene
     this._setupLighting();
     this._nebula = new NebulaBackground(this._scene);
+    this._nebula.setQuality(0);
     this._buildRoom();
     this._buildRouter();
     this._poseSystem = new PoseSystem();
@@ -81,9 +91,13 @@ class Observatory3D {
       this._bodies.push(new RealisticBody(this._scene, this.settings.renderMode || 'realistic'));
     }
 
-    // Post-processing
+    // Post-processing (half-res bloom reduces overdraw with identical soft glow)
     this._postProcessing = new PostProcessing(this._renderer, this._scene, this._camera);
     this._applyPostSettings();
+    this._postProcessing._bloomPass.setSize(
+      Math.max(1, Math.floor(window.innerWidth * 0.5)),
+      Math.max(1, Math.floor(window.innerHeight * 0.5))
+    );
 
     // HUD
     this._hud = new HudController(this);
@@ -102,14 +116,14 @@ class Observatory3D {
     this._personStates = [];
     for (let i = 0; i < MAX_BODIES; i++) {
       this._personStates.push({
-        smoothX: 0, smoothY: 0, smoothZ: 0,    // smoothed position
-        smoothFacing: 0,                        // smoothed facing angle
-        currentPose: 'standing',                // current pose label
-        targetPose: 'standing',                 // target pose (from data)
-        poseBlend: 1.0,                         // 0..1 blend toward target
-        visible: false,                         // was visible last frame?
-        fadeIn: 0,                              // 0..1 opacity fade
-        lastMotionScore: 0,                     // smoothed motion score
+        smoothX: 0, smoothY: 0, smoothZ: 0,
+        smoothFacing: 0,
+        currentPose: 'standing',
+        targetPose: 'standing',
+        poseBlend: 1.0,
+        visible: false,
+        fadeIn: 0,
+        lastMotionScore: 0,
         initialized: false,
       });
     }
@@ -120,15 +134,23 @@ class Observatory3D {
     this._fpsFrames = 0;
     this._fpsTime = 0;
     this._fpsValue = 60;
+    this._frameSamples = [];
     this._showFps = false;
     this._qualityLevel = 2;
+    this._primaryKeypoints = null;
+    this._lastDensePoseTime = -1;
+    this._lastDensePoseHasPerson = null;
+    this._provenanceKey = '';
+    this._lastFocusedBeforeSettings = null;
 
-    // WebSocket
+    // WebSocket (opt-in via ?ws= query param or Settings -> Data)
     this._ws = null;
     this._liveData = null;
 
-    // Input
+    // Input & UI wiring
     this._initKeyboard();
+    this._initBottomControls();
+    this._initPanelsToggle();
     // NOTE: We don't call _hud.initSettings() because observatory-3d.html
     // has a different settings layout. We init our own settings safely.
     this._initOwnSettings();
@@ -136,29 +158,148 @@ class Observatory3D {
     this._initExtraSettings();
     window.addEventListener('resize', () => this._onResize());
 
-    this._animate();
+    // Expose read-only diagnostics for performance verification
+    window.__observatoryMetrics = () => {
+      const avgMs = this._frameSamples.length
+        ? this._frameSamples.reduce((a, b) => a + b, 0) / this._frameSamples.length
+        : 16.67;
+      return {
+        fps: this._fpsValue,
+        avgFrameMs: Number(avgMs.toFixed(2)),
+        drawCalls: this._renderer.info.render.calls,
+        triangles: this._renderer.info.render.triangles,
+        pixelRatio: this._renderer.getPixelRatio(),
+      };
+    };
 
-    // Try to auto-connect to live backend after a short delay
-    // (lets the page render first; falls back silently if server not running)
-    setTimeout(() => this._autoDetectLive(), 1500);
+    // Connect live WebSocket only when explicitly requested via ?ws= or saved ws config
+    const params = new URLSearchParams(window.location.search);
+    const wsParam = params.get('ws');
+    if (wsParam) {
+      this.settings.dataSource = 'ws';
+      this.settings.wsUrl = wsParam;
+      const dsSel = document.getElementById('opt-data-source');
+      if (dsSel) dsSel.value = 'ws';
+      const wsInp = document.getElementById('opt-ws-url');
+      if (wsInp) wsInp.value = wsParam;
+      const wsRow = document.getElementById('ws-url-row');
+      if (wsRow) wsRow.style.display = 'flex';
+      this._connectWS(wsParam);
+    } else if (this.settings.dataSource === 'ws' && this.settings.wsUrl) {
+      this._connectWS(this.settings.wsUrl);
+    } else {
+      this.settings.dataSource = 'demo';
+    }
+
+    this._animate();
+  }
+
+  // ---- Bottom control buttons & narrow-screen panel drawer ----
+  _initBottomControls() {
+    document.getElementById('btn-hint-orbit')?.addEventListener('click', () => this._toggleAutopilot());
+    document.getElementById('btn-hint-scenario')?.addEventListener('click', () => this._cycleScenario());
+    document.getElementById('btn-hint-render')?.addEventListener('click', () => this._cycleRenderMode());
+    document.getElementById('btn-hint-cv')?.addEventListener('click', () => this._toggleCVPanel());
+    document.getElementById('btn-hint-pause')?.addEventListener('click', () => this._togglePause());
+  }
+
+  _initPanelsToggle() {
+    const btn = document.getElementById('panels-toggle-btn');
+    const hud = document.getElementById('hud');
+    if (!btn || !hud) return;
+    btn.addEventListener('click', () => {
+      const open = hud.classList.toggle('panels-open');
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
+
+  _toggleAutopilot() {
+    this._autopilot = !this._autopilot;
+    this._controls.enabled = !this._autopilot;
+    if (this._autopilot) {
+      this._cameraTransition = null;
+      this._autoAngle = Math.atan2(this._camera.position.x, this._camera.position.z);
+    }
+    const btn = document.getElementById('btn-hint-orbit');
+    if (btn) btn.setAttribute('aria-pressed', this._autopilot ? 'true' : 'false');
+  }
+
+  _cycleScenario() {
+    this._demoData.cycleScenario();
+  }
+
+  _cycleRenderMode() {
+    const modes = ['realistic', 'densepose', 'xray', 'hybrid'];
+    const cur = modes.indexOf(this.settings.renderMode);
+    this.settings.renderMode = modes[(cur + 1) % modes.length];
+    for (const b of this._bodies) b.setRenderMode(this.settings.renderMode);
+    const label = document.getElementById('render-mode-label');
+    if (label) label.textContent = this.settings.renderMode.toUpperCase();
+    const sel = document.getElementById('opt-render-mode');
+    if (sel) sel.value = this.settings.renderMode;
+  }
+
+  _toggleCVPanel() {
+    const inset = document.getElementById('cv-inset');
+    if (!inset) return;
+    const collapsed = inset.classList.toggle('collapsed');
+    const expanded = !collapsed;
+    document.getElementById('cv-toggle-btn')?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    document.getElementById('btn-hint-cv')?.setAttribute('aria-pressed', expanded ? 'true' : 'false');
+  }
+
+  _togglePause() {
+    this._demoData.paused = !this._demoData.paused;
+    document.getElementById('btn-hint-pause')?.setAttribute('aria-pressed', this._demoData.paused ? 'true' : 'false');
+  }
+
+  _toggleSettings() {
+    const wasOpen = this._hud.settingsOpen;
+    this._hud.toggleSettings();
+    const isOpen = this._hud.settingsOpen;
+    const btn = document.getElementById('settings-btn');
+    if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    if (isOpen && !wasOpen) {
+      this._lastFocusedBeforeSettings = document.activeElement;
+      document.getElementById('settings-close')?.focus();
+    } else if (!isOpen && wasOpen) {
+      const target = (this._lastFocusedBeforeSettings && document.contains(this._lastFocusedBeforeSettings))
+        ? this._lastFocusedBeforeSettings
+        : btn;
+      target?.focus();
+    }
+  }
+
+  _startCameraTransition(targetPos, targetLook) {
+    this._autopilot = false;
+    this._controls.enabled = true;
+    document.getElementById('btn-hint-orbit')?.setAttribute('aria-pressed', 'false');
+    this._cameraTransition = {
+      targetPos: targetPos.clone(),
+      targetLook: targetLook.clone(),
+    };
   }
 
   // ---- Our own safe settings init (replaces HudController.initSettings) ----
   _initOwnSettings() {
-    const overlay = document.getElementById('settings-overlay');
-    const btn     = document.getElementById('settings-btn');
-    const closeBtn= document.getElementById('settings-close');
-    if (btn) btn.addEventListener('click', () => this._hud.toggleSettings());
-    if (closeBtn) closeBtn.addEventListener('click', () => this._hud.toggleSettings());
-    if (overlay) overlay.addEventListener('click', (e) => { if (e.target === overlay) this._hud.toggleSettings(); });
+    const overlay  = document.getElementById('settings-overlay');
+    const btn      = document.getElementById('settings-btn');
+    const closeBtn = document.getElementById('settings-close');
+    if (btn) btn.addEventListener('click', () => this._toggleSettings());
+    if (closeBtn) closeBtn.addEventListener('click', () => this._toggleSettings());
+    if (overlay) overlay.addEventListener('click', (e) => { if (e.target === overlay) this._toggleSettings(); });
 
     // Tab switching
     document.querySelectorAll('.stab').forEach(tab => {
       tab.addEventListener('click', () => {
-        document.querySelectorAll('.stab').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.stab').forEach(t => {
+          t.classList.remove('active');
+          t.setAttribute('aria-selected', 'false');
+        });
         document.querySelectorAll('.stab-content').forEach(c => c.classList.remove('active'));
         tab.classList.add('active');
-        document.getElementById(`stab-${tab.dataset.stab}`).classList.add('active');
+        tab.setAttribute('aria-selected', 'true');
+        document.getElementById(`stab-${tab.dataset.stab}`)?.classList.add('active');
       });
     });
 
@@ -233,7 +374,7 @@ class Observatory3D {
         const wsRow = document.getElementById('ws-url-row');
         if (wsRow) wsRow.style.display = e.target.value === 'ws' ? 'flex' : 'none';
         if (e.target.value === 'ws') {
-          const url = s.wsUrl || `ws://${location.hostname}:8765/ws/sensing`;
+          const url = s.wsUrl || `ws://${location.hostname || 'localhost'}:8765/ws/sensing`;
           this._connectWS(url);
         } else {
           this._disconnectWS();
@@ -244,7 +385,7 @@ class Observatory3D {
     // WS URL input
     const wsInput = document.getElementById('opt-ws-url');
     if (wsInput) {
-      wsInput.value = s.wsUrl || `ws://${location.hostname}:8765/ws/sensing`;
+      wsInput.value = s.wsUrl || `ws://${location.hostname || 'localhost'}:8765/ws/sensing`;
       const doConnect = () => {
         s.wsUrl = wsInput.value.trim();
         if (s.wsUrl) this._connectWS(s.wsUrl);
@@ -256,9 +397,7 @@ class Observatory3D {
     // Buttons
     const resetCamBtn = document.getElementById('btn-reset-camera');
     if (resetCamBtn) resetCamBtn.addEventListener('click', () => {
-      this._camera.position.set(5, 4, 7);
-      this._controls.target.set(0, 1, 0);
-      this._controls.update();
+      this._startCameraTransition(new THREE.Vector3(5, 4, 7), new THREE.Vector3(0, 1, 0));
     });
     const resetBtn = document.getElementById('btn-reset-settings');
     if (resetBtn) resetBtn.addEventListener('click', () => {
@@ -282,10 +421,13 @@ class Observatory3D {
     const key = new THREE.DirectionalLight(0xfff0dd, 1.8);
     key.position.set(4, 8, 3);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
-    key.shadow.camera.near = 0.5; key.shadow.camera.far = 25;
-    key.shadow.camera.left = -10; key.shadow.camera.right = 10;
-    key.shadow.camera.top = 10; key.shadow.camera.bottom = -10;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.near = 0.5;
+    key.shadow.camera.far = 20;
+    key.shadow.camera.left = -7;
+    key.shadow.camera.right = 7;
+    key.shadow.camera.top = 7;
+    key.shadow.camera.bottom = -7;
     this._scene.add(key);
     const fill = new THREE.DirectionalLight(0x99aacc, 0.8);
     fill.position.set(-5, 5, -3);
@@ -300,27 +442,46 @@ class Observatory3D {
 
   // ---- Room ----
   _buildRoom() {
-    this._grid = new THREE.GridHelper(12, 24, 0x1a4830, 0x0c2818);
-    this._grid.material.opacity = 0.4;
-    this._grid.material.transparent = true;
+    // Two-tier lifted grid (major 1m + minor 0.5m lines) above floor plane to avoid z-fighting
+    this._grid = new THREE.Group();
+    this._grid.position.y = 0.004;
+    const majorGrid = new THREE.GridHelper(12, 12, 0x2ca872, 0x20724d);
+    majorGrid.material.opacity = 0.55;
+    majorGrid.material.transparent = true;
+    majorGrid.material.depthWrite = false;
+    const minorGrid = new THREE.GridHelper(12, 24, 0x164a32, 0x103826);
+    minorGrid.material.opacity = 0.28;
+    minorGrid.material.transparent = true;
+    minorGrid.material.depthWrite = false;
+    this._grid.add(minorGrid, majorGrid);
     this._scene.add(this._grid);
+
     const boxGeo = new THREE.BoxGeometry(12, 4, 10);
     const edges = new THREE.EdgesGeometry(boxGeo);
-    this._roomWire = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x0a6b3a, opacity: 0.25, transparent: true }));
+    this._roomWire = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x0a6b3a, opacity: 0.28, transparent: true }));
     this._roomWire.position.y = 2;
     this._scene.add(this._roomWire);
+
     const floorGeo = new THREE.PlaneGeometry(12, 10);
-    this._floorMat = new THREE.MeshStandardMaterial({ color: 0x141c16, roughness: 1 - this.settings.reflect * 0.7, metalness: this.settings.reflect * 0.5, emissive: 0x030605, emissiveIntensity: 0.06 });
+    this._floorMat = new THREE.MeshStandardMaterial({
+      color: 0x141c16,
+      roughness: 1 - this.settings.reflect * 0.7,
+      metalness: this.settings.reflect * 0.5,
+      emissive: 0x030605,
+      emissiveIntensity: 0.06,
+    });
     const floor = new THREE.Mesh(floorGeo, this._floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this._scene.add(floor);
+
     // Walls: subtle back wall
     const wallMat = new THREE.MeshStandardMaterial({ color: 0x141818, roughness: 0.85, emissive: 0x040606, emissiveIntensity: 0.04, side: THREE.BackSide });
     const backWall = new THREE.Mesh(new THREE.PlaneGeometry(12, 4), wallMat);
     backWall.position.set(0, 2, -5);
     backWall.receiveShadow = true;
     this._scene.add(backWall);
+
     // Table
     const tableMat = new THREE.MeshStandardMaterial({ color: 0x6b5840, roughness: 0.55, emissive: 0x1a1408, emissiveIntensity: 0.25 });
     const table = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.5), tableMat);
@@ -340,7 +501,7 @@ class Observatory3D {
       ant.rotation.z = i * 0.15;
       this._routerGroup.add(ant);
     }
-    this._routerLed = new THREE.Mesh(new THREE.SphereGeometry(0.025), new THREE.MeshBasicMaterial({ color: 0x00d878 }));
+    this._routerLed = new THREE.Mesh(new THREE.SphereGeometry(0.025), new THREE.MeshBasicMaterial({ color: 0x00d878, transparent: true }));
     this._routerLed.position.set(0.22, 0.07, 0.18);
     this._routerGroup.add(this._routerLed);
     this._routerLight = new THREE.PointLight(0x2090ff, 1.2, 8);
@@ -353,18 +514,15 @@ class Observatory3D {
     const gs = 20, count = gs * gs;
     const positions = new Float32Array(count * 3);
     this._fieldColors = new Float32Array(count * 3);
-    this._fieldSizes = new Float32Array(count);
     for (let iz = 0; iz < gs; iz++) for (let ix = 0; ix < gs; ix++) {
       const idx = iz * gs + ix;
       positions[idx * 3] = (ix - gs / 2) * 0.6;
       positions[idx * 3 + 1] = 0.02;
       positions[idx * 3 + 2] = (iz - gs / 2) * 0.5;
-      this._fieldSizes[idx] = 8;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(this._fieldColors, 3));
-    geo.setAttribute('size', new THREE.BufferAttribute(this._fieldSizes, 1));
     this._fieldMat = new THREE.PointsMaterial({ size: 0.35, vertexColors: true, transparent: true, opacity: this.settings.field, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
     this._fieldPoints = new THREE.Points(geo, this._fieldMat);
     this._scene.add(this._fieldPoints);
@@ -386,24 +544,32 @@ class Observatory3D {
   _initCVUI() {
     const startBtn = document.getElementById('cv-start-camera');
     const toggleBtn = document.getElementById('cv-toggle-btn');
-    const inset = document.getElementById('cv-inset');
     const noCamera = document.getElementById('cv-no-camera');
     if (startBtn) startBtn.addEventListener('click', async () => {
       const ok = await this._cvManager.startCamera();
       if (ok && noCamera) noCamera.style.display = 'none';
     });
-    if (toggleBtn) toggleBtn.addEventListener('click', () => inset.classList.toggle('collapsed'));
+    if (toggleBtn) toggleBtn.addEventListener('click', () => this._toggleCVPanel());
     document.querySelectorAll('.cv-mode-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.cv-mode-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.cv-mode-btn').forEach(b => {
+          b.classList.remove('active');
+          b.setAttribute('aria-pressed', 'false');
+        });
         btn.classList.add('active');
+        btn.setAttribute('aria-pressed', 'true');
         this._cvManager.setMode(btn.dataset.mode);
       });
     });
   }
   _onCVFusion(vc, wc, fc) {
     const pct = v => Math.round(v * 100) + '%';
-    const set = (id, w, t) => { const e = document.getElementById(id); if (e) e.style.width = pct(w); const v = document.getElementById(id.replace('bar', 'val')); if (v) v.textContent = pct(w); };
+    const set = (id, w) => {
+      const e = document.getElementById(id);
+      if (e) e.style.width = pct(w);
+      const v = document.getElementById(id.replace('bar', 'val'));
+      if (v) v.textContent = pct(w);
+    };
     set('fusion-video-bar', vc);
     set('fusion-wifi-bar', wc);
     set('fusion-fused-bar', fc);
@@ -415,7 +581,8 @@ class Observatory3D {
     if (rmSel) rmSel.addEventListener('change', e => {
       this.settings.renderMode = e.target.value;
       for (const b of this._bodies) b.setRenderMode(e.target.value);
-      document.getElementById('render-mode-label').textContent = e.target.value.toUpperCase();
+      const label = document.getElementById('render-mode-label');
+      if (label) label.textContent = e.target.value.toUpperCase();
     });
     this._bindRange3D('opt-body-opacity', 'bodyOpacity', v => { for (const b of this._bodies) b.setBodyOpacity(v); });
     this._bindRange3D('opt-skeleton-overlay', 'skeletonOverlay', v => { for (const b of this._bodies) b.setSkeletonOverlay(v); });
@@ -426,7 +593,7 @@ class Observatory3D {
     const el = document.getElementById(id);
     const val = document.getElementById(id + '-val');
     if (!el) return;
-    el.value = this.settings[key] || el.value;
+    el.value = this.settings[key] != null ? this.settings[key] : el.value;
     if (val) val.textContent = el.value;
     el.addEventListener('input', e => {
       const v = parseFloat(e.target.value);
@@ -439,40 +606,46 @@ class Observatory3D {
   // ---- Keyboard ----
   _initKeyboard() {
     window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (this._hud.settingsOpen) {
+          e.preventDefault();
+          this._toggleSettings();
+          return;
+        }
+        const hud = document.getElementById('hud');
+        if (hud?.classList.contains('panels-open')) {
+          e.preventDefault();
+          hud.classList.remove('panels-open');
+          const toggleBtn = document.getElementById('panels-toggle-btn');
+          if (toggleBtn) {
+            toggleBtn.setAttribute('aria-expanded', 'false');
+            toggleBtn.focus();
+          }
+          return;
+        }
+      }
       if (this._hud.settingsOpen) return;
+      if (e.target?.closest?.('input, textarea, select')) return;
+      if (e.key === ' ' && e.target?.closest?.('button, a')) return;
+
       switch (e.key.toLowerCase()) {
-        case 'a': this._autopilot = !this._autopilot; this._controls.enabled = !this._autopilot; break;
-        case 'd': this._demoData.cycleScenario(); break;
-        case 'f': this._showFps = !this._showFps; document.getElementById('fps-counter').style.display = this._showFps ? 'block' : 'none'; break;
-        case 's': this._hud.toggleSettings(); break;
-        case 'r': {
-          const modes = ['realistic', 'densepose', 'xray', 'hybrid'];
-          const cur = modes.indexOf(this.settings.renderMode);
-          this.settings.renderMode = modes[(cur + 1) % modes.length];
-          for (const b of this._bodies) b.setRenderMode(this.settings.renderMode);
-          document.getElementById('render-mode-label').textContent = this.settings.renderMode.toUpperCase();
-          const sel = document.getElementById('opt-render-mode');
-          if (sel) sel.value = this.settings.renderMode;
+        case 'a': this._toggleAutopilot(); break;
+        case 'd': this._cycleScenario(); break;
+        case 'f': {
+          this._showFps = !this._showFps;
+          const fpsEl = document.getElementById('fps-counter');
+          if (fpsEl) fpsEl.style.display = this._showFps ? 'block' : 'none';
           break;
         }
-        case 'v': document.getElementById('cv-inset')?.classList.toggle('collapsed'); break;
-        case ' ': e.preventDefault(); this._demoData.paused = !this._demoData.paused; break;
+        case 's': this._toggleSettings(); break;
+        case 'r': this._cycleRenderMode(); break;
+        case 'v': this._toggleCVPanel(); break;
+        case ' ': e.preventDefault(); this._togglePause(); break;
       }
     });
   }
 
   // ---- WebSocket Live Data ----
-
-  _autoDetectLive() {
-    const host = window.location.hostname || 'localhost';
-    const wsUrl = `ws://${host}:8765/ws/sensing`;
-    console.log('[Observatory3D] Auto-connecting to', wsUrl);
-    this.settings.wsUrl = wsUrl;
-    this._connectWS(wsUrl);
-    const wsInp = document.getElementById('opt-ws-url');
-    if (wsInp) wsInp.value = wsUrl;
-  }
-
   _connectWS(url) {
     this._disconnectWS();
     if (!url || url.trim() === '') return;
@@ -509,7 +682,7 @@ class Observatory3D {
       this._ws.onerror = (e) => {
         console.warn('[Observatory3D] WebSocket error', e.message || e);
       };
-    } catch(e) {
+    } catch (e) {
       console.warn('[Observatory3D] Failed to open WebSocket', e);
     }
   }
@@ -519,32 +692,19 @@ class Observatory3D {
     this._liveData = null;
   }
 
-  /**
-   * Transform backend sensing_update → observatory data format.
-   *
-   * WiFi sensing provides: motion_level, motion_band_power, breathing_band_power,
-   * mean_rssi, variance, dominant_freq_hz — but NO body keypoints.
-   *
-   * We infer realistic figure behavior from signal dynamics:
-   *   - Position shifts based on RSSI/variance changes over time
-   *   - Pose mapped from motion_level + motion_band_power intensity
-   *   - Breathing driven by breathing_band_power
-   *   - Facing direction inferred from position delta
-   */
-
   // Signal history for position inference (initialized once)
   _initSignalHistory() {
     if (this._sigHist) return;
     this._sigHist = {
-      rssiHistory: [],        // last N mean_rssi values
-      varianceHistory: [],    // last N variance values
-      motionHistory: [],      // last N motion_band_power values
-      posX: 0,                // inferred position X
-      posZ: 0,                // inferred position Z
-      velX: 0,                // velocity X
-      velZ: 0,                // velocity Z
-      facing: 0,              // inferred facing
-      wanderPhase: 0,         // phase for idle micro-wander
+      rssiHistory: [],
+      varianceHistory: [],
+      motionHistory: [],
+      posX: 0,
+      posZ: 0,
+      velX: 0,
+      velZ: 0,
+      facing: 0,
+      wanderPhase: 0,
       lastTimestamp: 0,
       frameCount: 0,
     };
@@ -579,55 +739,43 @@ class Observatory3D {
     if (sh.motionHistory.length > 20) sh.motionHistory.shift();
 
     // ---- Infer position from signal dynamics ----
-    // RSSI change → person moved toward/away from router
-    // Variance spike → person is actively moving
     const rssiDelta = sh.rssiHistory.length > 1
       ? rssi - sh.rssiHistory[sh.rssiHistory.length - 2]
       : 0;
     const varMean = sh.varianceHistory.reduce((a, b) => a + b, 0) / sh.varianceHistory.length;
-    const motionAvg = sh.motionHistory.reduce((a, b) => a + b, 0) / sh.motionHistory.length;
 
-    // Movement speed proportional to motion_band_power
     const speed = Math.min(0.8, motionBP * 4);
 
     if (isPresent && motionLevel === 'present_moving') {
-      // Walking: use RSSI gradient for radial direction, variance for lateral
-      const radialPush = rssiDelta * 0.15;   // RSSI increase = closer to router
+      const radialPush = rssiDelta * 0.15;
       const lateralPush = (variance - varMean) * 0.08;
 
       sh.velX += (radialPush + lateralPush * Math.cos(sh.wanderPhase)) * dt;
       sh.velZ += (lateralPush * Math.sin(sh.wanderPhase) - radialPush * 0.3) * dt;
 
-      // Add purposeful wander (smooth Lissajous-like path)
       sh.wanderPhase += dt * (0.3 + motionBP * 0.5);
       sh.velX += Math.cos(sh.wanderPhase * 0.7) * speed * 0.04 * dt;
       sh.velZ += Math.sin(sh.wanderPhase * 1.1) * speed * 0.04 * dt;
-
     } else if (isPresent) {
-      // Standing still: only micro-weight-shifts
       sh.wanderPhase += dt * 0.1;
       sh.velX += Math.sin(sh.wanderPhase * 2.3) * 0.001 * dt;
       sh.velZ += Math.cos(sh.wanderPhase * 1.7) * 0.001 * dt;
     }
 
-    // Apply velocity with damping
     const damping = isPresent && motionLevel === 'present_moving' ? 0.92 : 0.97;
     sh.velX *= damping;
     sh.velZ *= damping;
     sh.posX += sh.velX;
     sh.posZ += sh.velZ;
 
-    // Clamp to room bounds (-4..4, -3..3)
     sh.posX = Math.max(-4, Math.min(4, sh.posX));
     sh.posZ = Math.max(-3, Math.min(3, sh.posZ));
 
-    // ---- Facing from velocity direction ----
     const speedMag = Math.sqrt(sh.velX * sh.velX + sh.velZ * sh.velZ);
     if (speedMag > 0.003) {
       sh.facing = Math.atan2(sh.velX, sh.velZ);
     }
 
-    // ---- Pose from motion level + intensity ----
     let pose = 'standing';
     let motionScore = 10;
     if (!isPresent) {
@@ -635,15 +783,17 @@ class Observatory3D {
       motionScore = 0;
     } else if (motionLevel === 'present_moving') {
       motionScore = Math.min(100, motionBP * 300);
-      pose = motionScore > 60 ? 'walking' : 'walking'; // always walk when moving
+      pose = 'walking';
     } else {
-      // present_still: subtle idle
       motionScore = Math.min(20, motionBP * 80);
       pose = 'standing';
     }
 
     // Vital signs are only what the server measured; never derive them here.
     const breathFreqHz = feat.dominant_freq_hz || 0;
+    const rawVs = (msg.vital_signs && typeof msg.vital_signs === 'object') ? msg.vital_signs : null;
+    const hrVal = rawVs && Number.isFinite(rawVs.heart_rate_bpm) && rawVs.heart_rate_bpm > 0 ? rawVs.heart_rate_bpm : 0;
+    const brVal = rawVs && Number.isFinite(rawVs.breathing_rate_bpm) && rawVs.breathing_rate_bpm > 0 ? rawVs.breathing_rate_bpm : 0;
 
     // ---- Build persons ----
     const persons = [];
@@ -663,6 +813,7 @@ class Observatory3D {
       type: 'sensing_update',
       timestamp: now,
       source: msg.source || 'live',
+      _hasServerVitals: Boolean(rawVs),
       classification: {
         presence: isPresent,
         motion_level: motionLevel,
@@ -677,7 +828,7 @@ class Observatory3D {
         dominant_freq_hz:     breathFreqHz,
         spectral_power:       feat.spectral_power || 0,
       },
-      vital_signs: msg.vital_signs || {},
+      vital_signs: rawVs ? { ...rawVs, heart_rate_bpm: hrVal, breathing_rate_bpm: brVal } : {},
       signal_field: msg.signal_field || null,
       nodes,
       persons,
@@ -685,50 +836,114 @@ class Observatory3D {
     };
   }
 
+  _updateProvenanceUI(live, hasServerVitals, hasServerHr) {
+    const key = `${live ? 1 : 0}|${hasServerVitals ? 1 : 0}|${hasServerHr ? 1 : 0}`;
+    if (key === this._provenanceKey) return;
+    this._provenanceKey = key;
+
+    const vitalsPill = document.getElementById('vitals-source-pill');
+    const hrPill = document.getElementById('hr-source-pill');
+    const signalPill = document.getElementById('signal-source-pill');
+    const simPills = document.querySelectorAll('[data-sim-pill]');
+    const simLegend = document.getElementById('legend-sim-text');
+    const hrLegend = document.getElementById('legend-hr-text');
+
+    if (live) {
+      if (vitalsPill) { vitalsPill.textContent = hasServerVitals ? 'SERVER' : 'PARTIAL'; vitalsPill.className = 'source-pill source-pill--live'; }
+      if (signalPill) { signalPill.textContent = 'LIVE CSI'; signalPill.className = 'source-pill source-pill--live'; }
+      simPills.forEach(p => { p.textContent = 'LIVE'; p.className = 'source-pill source-pill--live'; });
+      if (hrPill) {
+        hrPill.textContent = hasServerHr ? 'MEASURED' : 'SERVER ONLY';
+        hrPill.className = hasServerHr ? 'source-pill source-pill--live' : 'source-pill source-pill--server';
+      }
+      if (simLegend) simLegend.textContent = 'Measured: server RSSI/CSI; 3D figure pose remains inferred';
+      if (hrLegend) hrLegend.textContent = 'Heart rate: from server vital_signs ("--" if omitted)';
+    } else {
+      if (vitalsPill) { vitalsPill.textContent = 'SIMULATED'; vitalsPill.className = 'source-pill source-pill--sim'; }
+      if (signalPill) { signalPill.textContent = 'SIMULATED'; signalPill.className = 'source-pill source-pill--sim'; }
+      simPills.forEach(p => { p.textContent = 'SIM'; p.className = 'source-pill source-pill--sim'; });
+      if (hrPill) {
+        hrPill.textContent = hasServerHr ? 'SERVER SIM' : 'SERVER ONLY';
+        hrPill.className = hasServerHr ? 'source-pill source-pill--sim' : 'source-pill source-pill--server';
+      }
+      if (simLegend) simLegend.textContent = 'Simulated: RSSI, variance, motion, respiration, confidence, presence & 3D pose';
+      if (hrLegend) hrLegend.textContent = 'Heart rate: "--" unless server sends vital_signs';
+    }
+  }
+
   // ---- Animation Loop ----
   _animate() {
     requestAnimationFrame(() => this._animate());
-    const dt = Math.min(this._clock.getDelta(), 0.1);
+    const rawDelta = this._clock.getDelta();
+    const dt = Math.min(rawDelta, 0.1);
     const elapsed = this._clock.getElapsedTime();
 
+    this._frameSamples.push(rawDelta * 1000);
+    if (this._frameSamples.length > 120) this._frameSamples.shift();
+
     // Data source: prefer live WS, fall back to demo
-    if (this.settings.dataSource === 'ws' && this._liveData) {
+    const fromServer = this.settings.dataSource === 'ws' && !!this._liveData;
+    if (fromServer) {
       this._currentData = this._liveData;
-      // Still tick demo (keeps HUD scenario label happy) but don't advance time
       this._demoData.update(0);
     } else {
       this._currentData = this._demoData.update(dt);
     }
     const data = this._currentData;
-    // Say LIVE only while drawing frames from a non-simulated source.
-    const live = this.settings.dataSource === 'ws' && !!this._liveData &&
-      !/simulat/i.test(this._liveData.source || '');
+    const live = fromServer && !/simulat/i.test(this._liveData.source || '');
     this._hud.updateSource(live ? 'live' : 'demo');
+
+    const hasServerVitals = fromServer && !!data._hasServerVitals;
+    const hasServerHr = hasServerVitals && Number.isFinite(data.vital_signs?.heart_rate_bpm) && data.vital_signs.heart_rate_bpm > 0;
+    this._updateProvenanceUI(live, hasServerVitals, hasServerHr);
+
+    // Heart rate stays "--" unless the server actually sent vital_signs
+    const hudData = hasServerVitals
+      ? data
+      : { ...data, vital_signs: { ...(data?.vital_signs || {}), heart_rate_bpm: 0 } };
 
     // Updates
     this._nebula.update(dt, elapsed);
     this._scenarioProps.update(data, this._demoData.currentScenario);
     this._updateBodies(data, elapsed);
     this._updateSignalField(data);
-    this._hud.updateHUD(data, this._demoData);
+    this._hud.updateHUD(hudData, this._demoData);
     this._hud.updateSparkline(data);
-    this._updateDensePoseCanvas(data, elapsed);
+    this._updateDensePoseCanvas(elapsed);
 
     // Router LED pulses faster when live data arriving
-    const ledFreq = this.settings.dataSource === 'ws' ? 12 : 8;
+    const ledFreq = fromServer ? 12 : 8;
     this._routerLed.material.opacity = 0.5 + 0.5 * Math.sin(elapsed * ledFreq);
     this._routerLight.intensity = 0.3 + 0.2 * Math.sin(elapsed * 3);
 
-    // Autopilot
-    if (this._autopilot) {
+    // Smooth camera easing (autopilot or reset transition)
+    if (this._cameraTransition) {
+      const alpha = 1 - Math.exp(-6.5 * dt);
+      this._camera.position.lerp(this._cameraTransition.targetPos, alpha);
+      this._controls.target.lerp(this._cameraTransition.targetLook, alpha);
+      if (
+        this._camera.position.distanceToSquared(this._cameraTransition.targetPos) < 0.0004 &&
+        this._controls.target.distanceToSquared(this._cameraTransition.targetLook) < 0.0004
+      ) {
+        this._camera.position.copy(this._cameraTransition.targetPos);
+        this._controls.target.copy(this._cameraTransition.targetLook);
+        this._cameraTransition = null;
+      }
+    } else if (this._autopilot) {
       this._autoAngle += dt * this.settings.orbitSpeed;
       const r = 9;
-      this._camera.position.set(Math.sin(this._autoAngle) * r, 4 + Math.sin(this._autoAngle * 0.5), Math.cos(this._autoAngle) * r);
-      this._controls.target.set(0, 1, 0);
-      this._controls.update();
+      this._camDesiredPos.set(
+        Math.sin(this._autoAngle) * r,
+        4 + Math.sin(this._autoAngle * 0.5),
+        Math.cos(this._autoAngle) * r
+      );
+      const camAlpha = 1 - Math.exp(-3.5 * dt);
+      this._camera.position.lerp(this._camDesiredPos, camAlpha);
+      this._controls.target.lerp(this._camDefaultTarget, camAlpha);
     }
     this._controls.update();
     this._postProcessing.update(elapsed);
+    this._renderer.info.reset();
     this._postProcessing.render();
 
     this._updateFPS(dt);
@@ -741,6 +956,7 @@ class Observatory3D {
     const isPresent = data?.classification?.presence || false;
     const breathBpm = vs.breathing_rate_bpm || 0;
     const breathPulse = breathBpm > 0 ? Math.sin(elapsed * Math.PI * 2 * (breathBpm / 60)) * 0.012 : 0;
+    this._primaryKeypoints = null;
 
     for (let i = 0; i < this._bodies.length; i++) {
       const st = this._personStates[i];
@@ -754,9 +970,6 @@ class Observatory3D {
         const rawPose = p.pose || 'standing';
         const rawMotion = p.motion_score || 0;
 
-        // ---- Position smoothing ----
-        // Use very heavy lerp (0.03) for natural, purposeful movement
-        // Higher values for first frame / teleport detection
         if (!st.initialized) {
           st.smoothX = rawX;
           st.smoothY = rawY;
@@ -769,14 +982,12 @@ class Observatory3D {
           st.fadeIn = 0;
         }
 
-        // Adaptive smoothing: faster when motion_score is high, slower when still
-        const motionFactor = Math.min(1, rawMotion / 100); // 0..1
-        const posLerp = 0.02 + motionFactor * 0.04; // 0.02 (still) .. 0.06 (fast)
+        const motionFactor = Math.min(1, rawMotion / 100);
+        const posLerp = 0.02 + motionFactor * 0.04;
 
-        // Detect teleport (position jump > 2m) → snap instead of lerp
         const dx = rawX - st.smoothX;
         const dz = rawZ - st.smoothZ;
-        const jumpDist = Math.sqrt(dx*dx + dz*dz);
+        const jumpDist = Math.sqrt(dx * dx + dz * dz);
         if (jumpDist > 2.0) {
           st.smoothX = rawX;
           st.smoothZ = rawZ;
@@ -786,32 +997,26 @@ class Observatory3D {
         }
         st.smoothY += (rawY - st.smoothY) * posLerp;
 
-        // ---- Facing smoothing (wrap-safe angle lerp) ----
         let facingDiff = rawFacing - st.smoothFacing;
-        // Normalize to [-PI, PI]
         while (facingDiff > Math.PI) facingDiff -= Math.PI * 2;
         while (facingDiff < -Math.PI) facingDiff += Math.PI * 2;
         st.smoothFacing += facingDiff * 0.04;
 
-        // ---- Motion score smoothing ----
         st.lastMotionScore += (rawMotion - st.lastMotionScore) * 0.05;
 
-        // ---- Pose transition ----
         if (rawPose !== st.targetPose) {
           st.targetPose = rawPose;
           st.poseBlend = 0;
         }
-        st.poseBlend = Math.min(1, st.poseBlend + 0.025); // ~40 frames transition
+        st.poseBlend = Math.min(1, st.poseBlend + 0.025);
         if (st.poseBlend >= 0.5) {
           st.currentPose = st.targetPose;
         }
 
-        // ---- Fade in ----
         if (!st.visible) st.fadeIn = 0;
         st.fadeIn = Math.min(1, st.fadeIn + 0.03);
         st.visible = true;
 
-        // Build smoothed person object for PoseSystem
         const smoothPerson = {
           ...p,
           position: [st.smoothX, st.smoothY, st.smoothZ],
@@ -822,15 +1027,13 @@ class Observatory3D {
 
         const kps = this._poseSystem.generateKeypoints(smoothPerson, elapsed, breathPulse);
         this._bodies[i].show(true);
-        // Keypoint lerp: heavier smoothing (0.12) for realistic feel
         this._bodies[i].applyKeypoints(kps, 0.12);
 
-        // Feed WiFi keypoints to CV manager for fusion
         if (i === 0) {
+          this._primaryKeypoints = kps;
           this._cvManager.setWifiKeypoints(kps, data?.classification?.confidence || 0.5);
         }
       } else {
-        // Fade out
         if (st.visible) {
           st.fadeIn = Math.max(0, st.fadeIn - 0.02);
           if (st.fadeIn <= 0) {
@@ -845,22 +1048,20 @@ class Observatory3D {
     }
   }
 
-  _updateDensePoseCanvas(data, elapsed) {
+  _updateDensePoseCanvas(elapsed) {
     const dpCanvas = document.getElementById('densepose-canvas');
-    if (!dpCanvas) return;
-    const persons = data?.persons || [];
-    if (persons.length > 0 && data?.classification?.presence) {
-      // Use smoothed state for DensePose canvas too
-      const st = this._personStates[0];
-      const smoothPerson = {
-        ...persons[0],
-        position: st.initialized ? [st.smoothX, st.smoothY, st.smoothZ] : persons[0].position,
-        facing: st.initialized ? st.smoothFacing : persons[0].facing,
-        pose: st.initialized ? st.currentPose : persons[0].pose,
-      };
-      const kps = this._poseSystem.generateKeypoints(smoothPerson, elapsed, 0);
-      this._cvManager.renderDensePoseCanvas(dpCanvas, kps);
+    if (!dpCanvas || dpCanvas.offsetParent === null) return;
+    const hasPerson = Boolean(this._primaryKeypoints);
+    if (
+      hasPerson === this._lastDensePoseHasPerson &&
+      this._lastDensePoseTime >= 0 &&
+      elapsed - this._lastDensePoseTime < 0.05
+    ) {
+      return;
     }
+    this._lastDensePoseTime = elapsed;
+    this._lastDensePoseHasPerson = hasPerson;
+    this._cvManager.renderDensePoseCanvas(dpCanvas, this._primaryKeypoints);
   }
 
   _updateSignalField(data) {
@@ -876,10 +1077,8 @@ class Observatory3D {
       this._fieldColors[i * 3] = r;
       this._fieldColors[i * 3 + 1] = g;
       this._fieldColors[i * 3 + 2] = b;
-      this._fieldSizes[i] = 5 + v * 15;
     }
     this._fieldPoints.geometry.attributes.color.needsUpdate = true;
-    this._fieldPoints.geometry.attributes.size.needsUpdate = true;
   }
 
   _updateFPS(dt) {
@@ -889,7 +1088,10 @@ class Observatory3D {
       this._fpsValue = Math.round(this._fpsFrames / this._fpsTime);
       this._fpsFrames = 0;
       this._fpsTime = 0;
-      if (this._showFps) document.getElementById('fps-counter').textContent = `${this._fpsValue} FPS`;
+      if (this._showFps) {
+        const fpsEl = document.getElementById('fps-counter');
+        if (fpsEl) fpsEl.textContent = `${this._fpsValue} FPS`;
+      }
     }
   }
 
@@ -899,6 +1101,14 @@ class Observatory3D {
     this._camera.updateProjectionMatrix();
     this._renderer.setSize(w, h);
     this._postProcessing.resize(w, h);
+    this._postProcessing._bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    if (w >= NARROW_BREAKPOINT_PX) {
+      const hud = document.getElementById('hud');
+      if (hud?.classList.contains('panels-open')) {
+        hud.classList.remove('panels-open');
+        document.getElementById('panels-toggle-btn')?.setAttribute('aria-expanded', 'false');
+      }
+    }
   }
 }
 
