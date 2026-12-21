@@ -135,8 +135,8 @@ export class NvSidebar extends LitElement {
       <div class="panel">
         <div class="panel-h">Hybrid Fusion <span class="count">${mode.toUpperCase()}</span></div>
         <div class="panel-help">
-          Auto-selects best pose source. Camera (MediaPipe) used when visible,
-          falling back to WiFi CSI (through walls/dark).
+          Picks the pose source by camera confidence: the camera (MediaPipe) when
+          it sees you, otherwise the WiFi CSI result from the server. Not validated.
         </div>
         <div class="slider-row">
           <div class="top">

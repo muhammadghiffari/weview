@@ -4,7 +4,7 @@
  * Renders fused person detections as animated stick figures on an SVG canvas.
  * Color-coded by data source:
  *   🟢 oklch green  = camera (MediaPipe, high confidence)
- *   🔵 oklch cyan   = WiFi CSI (through-wall)
+ *   🔵 oklch cyan   = WiFi CSI
  *   🟡 oklch amber  = blend (mixed sources)
  * A person marked `placeholder` (server sent a count, no keypoints) is drawn
  * dashed with hollow joints and the label "placeholder".

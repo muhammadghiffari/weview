@@ -4,7 +4,7 @@
  * Merges MediaPipe camera pose data with WiFi-derived person detections.
  * Automatically selects the best source per confidence level:
  *   - camera conf > 0.70  → camera primary (accurate keypoints)
- *   - camera conf < 0.30  → wifi primary (through walls / dark)
+ *   - camera conf < 0.30  → wifi primary (camera off, dark or occluded)
  *   - between             → weighted blend
  *
  * Also sends camera hints to the backend so Rust can bias its person count.
