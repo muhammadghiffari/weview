@@ -1,0 +1,6 @@
+# Session 2026-12-22, one ESP32-S3 node, recording start 10:08:56 (local time).
+# Corrected from the owner's report: the owner stayed outside for the whole session
+# except a short visit at about 10:12:00-10:12:40, which is left unlabelled with margin.
+start_s,end_s,count,note
+0,175,0,empty (owner outside)
+235,530,0,empty (owner outside; planned sitting/walking did not happen)

@@ -113,6 +113,34 @@ def parse_recording(lines: Iterable[str]) -> List[dict]:
     return rows
 
 
+DETECTORS = ("heuristic", "calibrated")
+
+
+def select_detector(rows: List[dict], detector: str) -> List[dict]:
+    """Rows as seen by one detector.
+
+    ``heuristic`` keeps ``count``/``presence`` as recorded. ``calibrated`` uses
+    ``calibrated_count``/``calibrated_presence`` from the empty-room field
+    model; a row without them counts as missing (``no_calibrated``).
+    """
+    if detector == "heuristic":
+        return rows
+    if detector != "calibrated":
+        raise InputError(f"unknown detector {detector!r}")
+    selected = []
+    for row in rows:
+        count = row.get("calibrated_count")
+        if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+            selected.append(dict(row, status="ok", count=count,
+                                 presence=bool(row.get("calibrated_presence", count > 0))))
+        elif row["status"] in ("ok", "no_count"):
+            selected.append({k: v for k, v in row.items() if k not in ("count", "presence")}
+                            | {"status": "no_calibrated"})
+        else:
+            selected.append(row)
+    return selected
+
+
 def poll_interval(rows: List[dict]) -> Optional[float]:
     """The poll interval the recorder wrote, else the median spacing between rows.
 
@@ -253,6 +281,8 @@ def format_report(report: dict) -> str:
         f"{report['label_intervals']} label intervals, margin {report['margin_s']} s",
         f"sources: {', '.join(report['sources']) or 'none reported'}",
     ]
+    if report.get("detector"):
+        lines.insert(0, f"detector: {report['detector']}")
     if report["simulated_source"]:
         lines.append("WARNING: a simulated source is in this recording; "
                      "these numbers are not a hardware measurement.")
@@ -301,6 +331,9 @@ def main(argv: Optional[list] = None) -> int:
                         help="poll interval in seconds (default: median spacing of the recording)")
     parser.add_argument("--min-coverage", type=float, default=0.8,
                         help="warn about intervals with less coverage than this (default 0.8)")
+    parser.add_argument("--detector", choices=DETECTORS, default="heuristic",
+                        help="heuristic: the recorded count (default); calibrated: the "
+                        "empty-room field model's count, when the recording has it")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     args = parser.parse_args(argv)
     try:
@@ -308,7 +341,9 @@ def main(argv: Optional[list] = None) -> int:
             rows = parse_recording(fh)
         with open(args.labels, encoding="utf-8", newline="") as fh:
             labels = parse_labels(fh)
-        report = evaluate(rows, labels, args.margin, args.interval, args.min_coverage)
+        report = evaluate(select_detector(rows, args.detector), labels, args.margin,
+                          args.interval, args.min_coverage)
+        report["detector"] = args.detector
     except (InputError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

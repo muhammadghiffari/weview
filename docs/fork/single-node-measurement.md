@@ -1,12 +1,13 @@
 # Measuring the person count with one ESP32-S3 node
 
 > **Status.** Written in December 2026 for the current base (upstream
-> `ac57340`). The commands were checked against the code (CLI flags in
-> `main.rs`, `reprovision-all.ps1`, the two scripts below), and the recorder
-> and evaluator were run end to end against `--source simulate`. **No
-> recording from real hardware has been made with this guide yet**, so there
-> are no results to quote. When there are, they go in the README's "Measured
-> results" section together with the details listed in step 7.
+> `ac57340`) and used on 22 December 2026 for two short sessions with one
+> board; see the README's "Measured results" and [`eval/runs`](eval/runs/).
+> What that run needed beyond the steps below: the hotspot set to 2.4 GHz,
+> provisioning without a fixed channel (`provision.py ... --reset` without
+> `--channel`, so the node follows the hotspot), and a Windows Firewall rule
+> allowing inbound UDP 5005 from `192.168.137.0/24` for the Python that runs
+> the bridge.
 
 This guide sets up the one board I still have and records a short, labelled
 session so the room-level person count can be scored. It is the same
@@ -116,6 +117,10 @@ start_s,end_s,count,note
 ```bash
 python3 scripts/eval_person_count.py runs/2026-12-23-room-a.jsonl runs/2026-12-23-room-a.labels.csv
 ```
+
+Add `--detector calibrated` to score the calibrated field model instead of the
+heuristic count; record both and score both. The first sessions with this
+guide are in [`eval/runs`](eval/runs/).
 
 The report gives exact count accuracy, presence accuracy, mean absolute error,
 a confusion matrix and the share of labelled time without data, and warns
