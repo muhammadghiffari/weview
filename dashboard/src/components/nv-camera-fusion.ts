@@ -13,9 +13,10 @@
  */
 import { LitElement, html, css } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
+import { effect } from '@preact/signals-core';
 import {
-  cameraPersons, cameraConfidence, cameraActive, pushLog,
-  type FusionPerson, type FusionKeypoint,
+  cameraPersons, cameraConfidence, cameraActive, hintStatus, pushLog,
+  type FusionPerson, type FusionKeypoint, type HintStatus,
 } from '../store/appStore';
 import { mediapipeToCoco } from '../store/fusionEngine';
 
@@ -137,13 +138,19 @@ export class NvCameraFusion extends LitElement {
    *  generation after an await stops its own stream and gives up. */
   private _generation = 0;
 
+  @state() private _hint: HintStatus = 'idle';
+  private _disposeHint: (() => void) | null = null;
+
   override async connectedCallback(): Promise<void> {
     super.connectedCallback();
+    this._disposeHint = effect(() => { this._hint = hintStatus.value; });
     await this._startCamera(++this._generation);
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._disposeHint?.();
+    this._disposeHint = null;
     this._generation++;
     this._stopCamera();
   }
@@ -315,7 +322,20 @@ export class NvCameraFusion extends LitElement {
 
       <div class=${this._phase === 'denied' || this._phase === 'model-failed' ? 'status error' : 'status'}
         role="status" aria-live="polite">${this._statusText()}</div>
+      ${this._hint !== 'idle' ? html`
+        <div class=${this._hint === 'sent' ? 'status' : 'status error'}>${this._hintText()}</div>
+      ` : ''}
     `;
+  }
+
+  private _hintText(): string {
+    switch (this._hint) {
+      case 'idle': return '';
+      case 'sent': return 'Camera count sent to the sensing server.';
+      case 'unauthorized': return 'The sensing server refused the camera count: enter its token in Settings → Sensing server.';
+      case 'rejected': return 'The camera count was not accepted at /api/v1/camera-hint. Check that the sensing server runs and SENSING_HTTP points to it.';
+      case 'unreachable': return 'The camera count cannot reach the sensing server. Run the dashboard with npm run dev or npm run preview so /api/v1 is forwarded to it.';
+    }
   }
 
   private _statusText(): string {

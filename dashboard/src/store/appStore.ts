@@ -130,6 +130,12 @@ export const fusionMode = signal<'camera' | 'wifi' | 'blend'>('wifi');
 /** Final fused persons for rendering (stickman overlay) */
 export const fusedPersons = signal<FusionPerson[]>([]);
 
+/** Outcome of the last POST /api/v1/camera-hint to the sensing server. */
+export type HintStatus = 'idle' | 'sent' | 'unauthorized' | 'rejected' | 'unreachable';
+export const hintStatus = signal<HintStatus>('idle');
+/** Bearer token for the sensing server (RUVIEW_API_TOKEN). In memory only, never persisted. */
+export const hintToken = signal<string>('');
+
 let _client: NvsimClient | null = null;
 export function setClient(c: NvsimClient): void { _client = c; }
 export function getClient(): NvsimClient | null { return _client; }

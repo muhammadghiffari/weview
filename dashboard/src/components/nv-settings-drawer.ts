@@ -2,7 +2,7 @@
 import { LitElement, html, css } from 'lit';
 import { customElement, state } from 'lit/decorators.js';
 import { effect } from '@preact/signals-core';
-import { theme, density, motionReduced, autoUpdate, transport, wsUrl } from '../store/appStore';
+import { theme, density, motionReduced, autoUpdate, transport, wsUrl, hintToken } from '../store/appStore';
 
 @customElement('nv-settings-drawer')
 export class NvSettingsDrawer extends LitElement {
@@ -102,7 +102,7 @@ export class NvSettingsDrawer extends LitElement {
       border-radius: 6px;
       color: var(--ink-2);
     }
-    input[type="text"] {
+    input[type="text"], input[type="password"] {
       background: var(--bg-3);
       border: 1px solid var(--line);
       border-radius: 6px;
@@ -213,6 +213,19 @@ export class NvSettingsDrawer extends LitElement {
               <input type="text" placeholder="ws://localhost:7878" .value=${wsUrl.value}
                 @input=${(e: Event) => wsUrl.value = (e.target as HTMLInputElement).value} />
             </div>` : ''}
+        </div>
+
+        <div class="group">
+          <h4>Sensing server</h4>
+          <div class="row">
+            <div>
+              <div class="lbl">API token</div>
+              <div class="desc">Only needed when the sensing server sets RUVIEW_API_TOKEN; sent with camera counts to /api/v1/camera-hint. Kept in memory only, never saved.</div>
+            </div>
+            <input type="password" autocomplete="off" aria-label="Sensing server API token"
+              .value=${hintToken.value}
+              @input=${(e: Event) => hintToken.value = (e.target as HTMLInputElement).value} />
+          </div>
         </div>
 
         <div class="group">
