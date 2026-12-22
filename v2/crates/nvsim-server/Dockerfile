@@ -6,7 +6,7 @@
 # Run:
 #   docker run --rm -p 7878:7878 nvsim-server:latest
 
-FROM rust:1.89-slim-bookworm@sha256:d7fc7de78bb8c1469933aeecbf801314d30d7d6e9f0578bba4cfa285bfa37fe6 AS builder
+FROM rust:1.94-slim-bookworm@sha256:cf9dd0ec73e75f827fe59123fff9dc65af1a1c8363c3c31ee8d7f8ad0b6a5fb2 AS builder
 WORKDIR /build
 # Debian security revisions intentionally float within the immutable base
 # snapshot so rebuilds receive patched packages without brittle version pins.

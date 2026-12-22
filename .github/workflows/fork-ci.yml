@@ -26,7 +26,7 @@ jobs:
           submodules: true
       # v2/rust-toolchain.toml pins the Rust version; install it explicitly
       # because newer rustup no longer does that on the first cargo call.
-      - run: rustup toolchain install 1.89 --profile minimal
+      - run: rustup toolchain install 1.94 --profile minimal
       - uses: actions/cache@v4
         with:
           path: |
@@ -36,6 +36,32 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
       - run: cargo test -p wifi-densepose-sensing-server --no-default-features
+        working-directory: v2
+
+  # The only crate that links GTK, so the other job never compiles it.
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GIT_LFS_SKIP_SMUDGE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libudev-dev libssl-dev
+      - run: rustup toolchain install 1.94 --profile minimal
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            v2/target
+          key: cargo-desktop-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
+          restore-keys: cargo-desktop-${{ runner.os }}-
+      # tauri::generate_context! embeds the built UI.
+      - run: npm ci && npm run build && npm test
+        working-directory: v2/crates/wifi-densepose-desktop/ui
+      - run: cargo test -p wifi-densepose-desktop
         working-directory: v2
 
   eval-tool:
