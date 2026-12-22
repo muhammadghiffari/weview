@@ -4,7 +4,7 @@ emoji: 📡
 colorFrom: indigo
 colorTo: purple
 sdk: gradio
-sdk_version: 5.9.1
+sdk_version: 6.16.0
 python_version: "3.12"
 app_file: app.py
 pinned: true
