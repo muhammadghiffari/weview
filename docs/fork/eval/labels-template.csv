@@ -1,0 +1,8 @@
+# Labels for scripts/eval_person_count.py
+# Times are seconds from the first row of the recording. Gaps between
+# intervals are not scored; use them for walking in and out.
+start_s,end_s,count,note
+0,120,0,empty
+130,250,1,sitting at the desk
+260,380,1,walking
+390,510,0,empty
