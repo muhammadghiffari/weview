@@ -4,7 +4,7 @@
 
 All my changes, as commits on top of upstream: [compare `ac57340...main`](https://github.com/muhammadghiffari/weview/compare/ac573401e290f894bae13bf01d4b7cbda71b5995...main).
 
-![Landing page of the browser demos](docs/fork/media/landing.png)
+![WeView landing page: the question it tests and the browser demos](docs/fork/media/landing.png)
 
 ## My contribution
 
@@ -15,7 +15,7 @@ All my changes, as commits on top of upstream: [compare `ac57340...main`](https:
 - **Raw CSI recording and offline replay.** `wsl_udp_bridge.py --record` saves the packets, [`csi_stream_tools.py`](scripts/csi_stream_tools.py) summarises them and scores a replay, and a [replay example](v2/crates/wifi-densepose-signal/examples/weview_replay_field_model.rs) runs them through the calibrated field model without the server. 9 unit tests on synthetic packets, run in CI.
 - **Windows + WSL2 field setup.** Guides for [three nodes](docs/fork/esp32-3-node-windows.md) and for [one node plus a measurement session](docs/fork/single-node-measurement.md), a UDP bridge ([`scripts/wsl_udp_bridge.py`](scripts/wsl_udp_bridge.py)) and a provisioning script ([`reprovision-all.ps1`](firmware/esp32-csi-node/reprovision-all.ps1)) for running ESP32-S3 nodes behind a Windows hotspot.
 - **NVSim dashboard webcam overlay.** A webcam pose component ([`nv-camera-fusion.ts`](dashboard/src/components/nv-camera-fusion.ts)), a skeleton overlay ([`nv-pose-overlay.ts`](dashboard/src/components/nv-pose-overlay.ts)) and a camera/WiFi fusion store ([`fusionEngine.ts`](dashboard/src/store/fusionEngine.ts), with [unit tests](dashboard/src/store/fusionEngine.test.ts)). A person the server reports without keypoints is drawn dashed and labelled "placeholder". The camera count is posted to `/api/v1/camera-hint` (with an optional token from Settings, kept in memory only), and whether it arrived is shown under the camera status.
-- **Three browser demo pages with simulated data:** a [landing page](ui/weview.html), a [3D observatory](ui/observatory-3d.html) and a [webcam pose demo](ui/pose-fusion-weview.html). Simulated values are labelled as such on screen. The 3D observatory is built on RuView's observatory modules (demo data generator, pose system, scene props, HUD) and the pose demo on RuView's pose-fusion modules (CSI simulator, canvas renderer, keypoint definitions); my part is the page layout, the webcam (MediaPipe) path and the labelling.
+- **Three browser demo pages with simulated data:** a [landing page](ui/weview.html), a [3D observatory](ui/observatory-3d.html) and a [webcam pose demo](ui/pose-fusion-weview.html). Simulated values are labelled as such on screen, and colour and line style say where data comes from: amber and dashed is simulated, blue is the webcam, green is a sensing server. The 3D observatory is built on RuView's observatory modules (demo data generator, pose system, scene props, HUD) and the pose demo on RuView's pose-fusion modules (CSI simulator, canvas renderer, keypoint definitions); my part is the page design ([`weview.css`](ui/assets/weview.css)), the webcam (MediaPipe) path and the labelling.
 - **CI for this fork.** [`fork-ci.yml`](.github/workflows/fork-ci.yml) replaces upstream's 39 workflows: it runs the sensing-server tests, the evaluation-tool tests, and the dashboard build and unit tests on push and pull request, with no schedule and no secrets.
 
 ### Not mine
@@ -45,7 +45,7 @@ I then recorded raw packets to find the cause. The stream mixes two groups of si
 
 [weview-kappa.vercel.app](https://weview-kappa.vercel.app/) runs in the browser only. **No WiFi hardware is involved in these browser demos: sensing data is simulated and any pose comes from your webcam.** The NVSim dashboard is not part of the hosted site.
 
-To connect the 3D observatory to a sensing server on your machine, start the server as below and open `http://localhost:8080/ui/observatory-3d.html?ws=ws://localhost:8765/ws/sensing` (or choose Settings → Data → Live WebSocket). The pose demo accepts the same `?ws=` parameter; its WiFi skeleton stays simulated either way.
+To connect the 3D observatory to a sensing server on your machine, start the server as below and open `http://localhost:8080/ui/observatory-3d.html?ws=ws://localhost:8765/ws/sensing` (or open Settings and set "Read data from" to your sensing server). The pose demo accepts the same `?ws=` parameter; its WiFi skeleton stays simulated either way.
 
 ## Run it
 

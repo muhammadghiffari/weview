@@ -1,0 +1,38 @@
+/* Webcam pose demo: what assets/weview.css does not cover. */
+
+.video-panel { background: #0c0d0e; }
+.video-panel video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.video-panel canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+
+.camera-prompt {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.75rem; padding: 1.5rem; text-align: center; background: var(--bg);
+}
+.camera-prompt h2 { font-size: clamp(1.25rem, 3vw, 1.75rem); line-height: 1.2; letter-spacing: -0.015em; text-wrap: balance; }
+.camera-prompt p { max-width: 44ch; font-size: 1rem; color: var(--ink-2); text-wrap: pretty; }
+.camera-prompt p.error { color: var(--ink); }
+.camera-prompt .row { justify-content: center; margin-top: 0.5rem; }
+
+.pose-state {
+  position: absolute; left: 1rem; bottom: 1rem; max-width: calc(100% - 2rem); padding: 0.5rem 0.8rem;
+  border-radius: var(--radius); background: rgb(19 21 23 / 0.88);
+}
+.pose-state:empty { display: none; }
+.pose-state.warn { border: 1px solid var(--line-strong); }
+
+.controls { display: grid; gap: 0.85rem; }
+.controls output { color: var(--ink); font-variant-numeric: tabular-nums; }
+.controls input[type="range"] { width: 100%; margin: 0; min-height: 24px; }
+
+.bars { display: grid; gap: 0.75rem; margin-block: 0.75rem; }
+.bar { display: grid; grid-template-columns: 1fr auto; row-gap: 0.35rem; color: var(--cam); }
+.bar--sim { color: var(--sim); }
+.bar output { color: var(--ink); font-variant-numeric: tabular-nums; }
+.bar-track { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--field); overflow: hidden; }
+.bar-track i { display: block; width: 0; height: 100%; background: currentColor; }
+.bar--sim .bar-track i { background: repeating-linear-gradient(90deg, currentColor 0 6px, transparent 6px 9px); }
+
+.plot { margin-bottom: 0.75rem; border-radius: var(--radius); overflow: hidden; background: #0c0d0e; }
+.plot canvas { display: block; width: 100%; }
+#rssi-sparkline { display: block; width: 100%; height: 40px; margin-top: 0.4rem; border-bottom: 1px solid var(--line); }
+.connect { margin-block: 0.6rem; }

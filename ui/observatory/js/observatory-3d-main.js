@@ -8,8 +8,8 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { DemoDataGenerator } from './demo-data.js';
-import { NebulaBackground } from './nebula-background.js';
 import { PostProcessing } from './post-processing.js';
 import { PoseSystem } from './pose-system.js';
 import { ScenarioProps } from './scenario-props.js';
@@ -18,16 +18,39 @@ import { RealisticBody } from './realistic-body.js';
 import { CVHybridManager } from './cv-hybrid-manager.js';
 
 const MAX_BODIES = 4;
-const NARROW_BREAKPOINT_PX = 900;
+const STORE_KEY = 'weview-observatory-settings';
+const DEFAULT_SCENARIO = 'two_walking';
+const PAGE_DEFAULTS = { bloom: 0, vignette: 0.12, grain: 0, chromatic: 0, exposure: 0.8, ambient: 0.35, field: 0.5 };
+const LOOK_AT = new THREE.Vector3(0.7, 0.8, -0.8);
+const WIDE_VIEW = new THREE.Vector3(3.3, 3.4, 7);
+const TALL_VIEW = new THREE.Vector3(6.2, 5, 8.8);
+
+// What each generated scene shows. RuView's own descriptions read like sensor
+// claims, and nothing in this view is sensed.
+const SCENES = {
+  empty_room: 'Nobody in the room.',
+  single_breathing: 'One person standing still and breathing.',
+  two_walking: 'Two people walking.',
+  fall_event: 'One person falls.',
+  sleep_monitoring: 'One person asleep.',
+  intrusion_detect: 'Someone enters an empty room.',
+  gesture_control: 'One person making hand gestures.',
+  crowd_occupancy: 'Four people sharing the room.',
+  search_rescue: 'A search for someone behind a wall.',
+  elderly_care: 'One person walking slowly.',
+  fitness_tracking: 'One person exercising.',
+  security_patrol: 'One person walking a patrol route.',
+};
 
 class Observatory3D {
   constructor() {
     this._canvas = document.getElementById('observatory-canvas');
-    this.settings = { ...DEFAULTS, renderMode: 'realistic', bodyOpacity: 0.95, skeletonOverlay: 0.2, muscleDetail: 0.6 };
+    this._stage = document.getElementById('stage');
+    this.settings = { ...DEFAULTS, ...PAGE_DEFAULTS, scenario: DEFAULT_SCENARIO, renderMode: 'realistic', bodyOpacity: 0.95, skeletonOverlay: 0.2, muscleDetail: 0.6 };
     try {
       const v = localStorage.getItem('weview-settings-version');
       if (v === SETTINGS_VERSION) {
-        const s = localStorage.getItem('weview-observatory-settings');
+        const s = localStorage.getItem(STORE_KEY);
         if (s) Object.assign(this.settings, JSON.parse(s));
       }
     } catch {}
@@ -35,7 +58,8 @@ class Observatory3D {
     // Renderer (capped DPR at 1.5 to reduce fillrate overdraw on HiDPI laptops)
     this._renderer = new THREE.WebGLRenderer({ canvas: this._canvas, antialias: true, powerPreference: 'high-performance' });
     this._renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    this._renderer.setSize(window.innerWidth, window.innerHeight);
+    const [viewW, viewH] = this._viewSize();
+    this._renderer.setSize(viewW, viewH);
     this._renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this._renderer.toneMappingExposure = this.settings.exposure;
     this._renderer.shadowMap.enabled = true;
@@ -44,13 +68,13 @@ class Observatory3D {
 
     // Scene
     this._scene = new THREE.Scene();
-    this._scene.background = new THREE.Color(0x060810);
-    this._scene.fog = new THREE.FogExp2(0x060810, 0.004);
+    this._scene.background = new THREE.Color(0x1d2125);
+    this._scene.fog = new THREE.FogExp2(0x1d2125, 0.012);
 
     // Camera
-    this._camera = new THREE.PerspectiveCamera(this.settings.fov, window.innerWidth / window.innerHeight, 0.1, 300);
-    this._camera.position.set(5, 4, 7);
-    this._camera.lookAt(0, 1, 0);
+    this._camera = new THREE.PerspectiveCamera(this.settings.fov, viewW / viewH, 0.1, 300);
+    this._camera.position.copy(this._defaultView());
+    this._camera.lookAt(LOOK_AT);
 
     // Controls
     this._controls = new OrbitControls(this._camera, this._canvas);
@@ -61,12 +85,12 @@ class Observatory3D {
     this._controls.minDistance = 2;
     this._controls.maxDistance = 25;
     this._controls.maxPolarAngle = Math.PI * 0.88;
-    this._controls.target.set(0, 1, 0);
+    this._controls.target.copy(LOOK_AT);
     this._controls.update();
 
     this._cameraTransition = null;
     this._camDesiredPos = new THREE.Vector3();
-    this._camDefaultTarget = new THREE.Vector3(0, 1, 0);
+    this._camDefaultTarget = LOOK_AT.clone();
     this._controls.addEventListener('start', () => { this._cameraTransition = null; });
 
     this._clock = new THREE.Clock();
@@ -74,13 +98,14 @@ class Observatory3D {
     // Data
     this._demoData = new DemoDataGenerator();
     this._demoData.setCycleDuration(this.settings.cycle || 30);
-    if (this.settings.scenario && this.settings.scenario !== 'auto') this._demoData.setScenario(this.settings.scenario);
+    const params = new URLSearchParams(window.location.search);
+    const scene = params.get('scene');
+    if (scene && (scene in SCENES || scene === 'auto')) this.settings.scenario = scene;
+    this._demoData.setScenario(this.settings.scenario);
     this._currentData = null;
 
     // Build scene
     this._setupLighting();
-    this._nebula = new NebulaBackground(this._scene);
-    this._nebula.setQuality(0);
     this._buildRoom();
     this._buildRouter();
     this._poseSystem = new PoseSystem();
@@ -95,14 +120,29 @@ class Observatory3D {
 
     // Post-processing (half-res bloom reduces overdraw with identical soft glow)
     this._postProcessing = new PostProcessing(this._renderer, this._scene, this._camera);
+    // Tone mapping and sRGB conversion; without this pass the composer shows
+    // linear values and the whole scene looks far too dark.
+    this._postProcessing.composer.addPass(new OutputPass());
     this._applyPostSettings();
     this._postProcessing._bloomPass.setSize(
-      Math.max(1, Math.floor(window.innerWidth * 0.5)),
-      Math.max(1, Math.floor(window.innerHeight * 0.5))
+      Math.max(1, Math.floor(viewW * 0.5)),
+      Math.max(1, Math.floor(viewH * 0.5))
     );
 
     // HUD
     this._hud = new HudController(this);
+    // RuView's HUD module, adapted: plain scene descriptions, no good/bad
+    // colouring of simulated vital signs, and settings saved under this
+    // page's key instead of the original observatory's.
+    // The module would caption any server feed "Live measurements", even one
+    // that reports simulated data, so this page writes its own caption.
+    this._hud._updateScenarioDescription = () => {};
+    const setText = this._hud._setText.bind(this._hud);
+    this._hud._setText = (id, value) => { if (id !== 'scenario-description') setText(id, value); };
+    this._hud._setColor = () => {};
+    this._hud._setBarColor = () => {};
+    this._hud.updateSparkline = data => this._drawSignalTrend(data?.features?.mean_rssi);
+    this._hud.saveSettings = () => this._saveSettings();
     // Patch: HudController expects _figurePool — provide no-op
     this._figurePool = { applyColors: () => {}, update: () => {} };
 
@@ -152,13 +192,12 @@ class Observatory3D {
     // Input & UI wiring
     this._initKeyboard();
     this._initBottomControls();
-    this._initPanelsToggle();
     // NOTE: We don't call _hud.initSettings() because observatory-3d.html
     // has a different settings layout. We init our own settings safely.
     this._initOwnSettings();
     this._hud.initQuickSelect();
     this._initExtraSettings();
-    window.addEventListener('resize', () => this._onResize());
+    new ResizeObserver(() => this._onResize()).observe(this._stage);
 
     // Expose read-only diagnostics for performance verification
     window.__observatoryMetrics = () => {
@@ -175,7 +214,6 @@ class Observatory3D {
     };
 
     // Connect live WebSocket only when explicitly requested via ?ws= or saved ws config
-    const params = new URLSearchParams(window.location.search);
     const wsParam = params.get('ws');
     if (wsParam) {
       this.settings.dataSource = 'ws';
@@ -185,7 +223,7 @@ class Observatory3D {
       const wsInp = document.getElementById('opt-ws-url');
       if (wsInp) wsInp.value = wsParam;
       const wsRow = document.getElementById('ws-url-row');
-      if (wsRow) wsRow.style.display = 'flex';
+      if (wsRow) wsRow.style.display = 'grid';
       this._connectWS(wsParam);
     } else if (this.settings.dataSource === 'ws' && this.settings.wsUrl) {
       this._connectWS(this.settings.wsUrl);
@@ -196,23 +234,26 @@ class Observatory3D {
     this._animate();
   }
 
-  // ---- Bottom control buttons & narrow-screen panel drawer ----
+  // ---- Scene buttons ----
   _initBottomControls() {
     document.getElementById('btn-hint-orbit')?.addEventListener('click', () => this._toggleAutopilot());
-    document.getElementById('btn-hint-scenario')?.addEventListener('click', () => this._cycleScenario());
-    document.getElementById('btn-hint-render')?.addEventListener('click', () => this._cycleRenderMode());
-    document.getElementById('btn-hint-cv')?.addEventListener('click', () => this._toggleCVPanel());
     document.getElementById('btn-hint-pause')?.addEventListener('click', () => this._togglePause());
   }
 
-  _initPanelsToggle() {
-    const btn = document.getElementById('panels-toggle-btn');
-    const hud = document.getElementById('hud');
-    if (!btn || !hud) return;
-    btn.addEventListener('click', () => {
-      const open = hud.classList.toggle('panels-open');
-      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    });
+  _viewSize() {
+    return [Math.max(1, this._stage.clientWidth), Math.max(1, this._stage.clientHeight)];
+  }
+
+  _defaultView() {
+    const [w, h] = this._viewSize();
+    return w / h < 1 ? TALL_VIEW : WIDE_VIEW;
+  }
+
+  _saveSettings() {
+    try {
+      localStorage.setItem('weview-settings-version', SETTINGS_VERSION);
+      localStorage.setItem(STORE_KEY, JSON.stringify(this.settings));
+    } catch { /* storage blocked: settings last for this visit */ }
   }
 
   _toggleAutopilot() {
@@ -235,8 +276,6 @@ class Observatory3D {
     const cur = modes.indexOf(this.settings.renderMode);
     this.settings.renderMode = modes[(cur + 1) % modes.length];
     for (const b of this._bodies) b.setRenderMode(this.settings.renderMode);
-    const label = document.getElementById('render-mode-label');
-    if (label) label.textContent = this.settings.renderMode.toUpperCase();
     const sel = document.getElementById('opt-render-mode');
     if (sel) sel.value = this.settings.renderMode;
   }
@@ -247,29 +286,18 @@ class Observatory3D {
     const collapsed = inset.classList.toggle('collapsed');
     const expanded = !collapsed;
     document.getElementById('cv-toggle-btn')?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    document.getElementById('btn-hint-cv')?.setAttribute('aria-pressed', expanded ? 'true' : 'false');
   }
 
   _togglePause() {
     this._demoData.paused = !this._demoData.paused;
-    document.getElementById('btn-hint-pause')?.setAttribute('aria-pressed', this._demoData.paused ? 'true' : 'false');
+    const btn = document.getElementById('btn-hint-pause');
+    if (btn) btn.setAttribute('aria-pressed', String(this._demoData.paused));
   }
 
   _toggleSettings() {
-    const wasOpen = this._hud.settingsOpen;
-    this._hud.toggleSettings();
-    const isOpen = this._hud.settingsOpen;
-    const btn = document.getElementById('settings-btn');
-    if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-    if (isOpen && !wasOpen) {
-      this._lastFocusedBeforeSettings = document.activeElement;
-      document.getElementById('settings-close')?.focus();
-    } else if (!isOpen && wasOpen) {
-      const target = (this._lastFocusedBeforeSettings && document.contains(this._lastFocusedBeforeSettings))
-        ? this._lastFocusedBeforeSettings
-        : btn;
-      target?.focus();
-    }
+    const dialog = document.getElementById('settings-dialog');
+    if (dialog.open) dialog.close();
+    else dialog.showModal(); // native modal: focus trap, Escape, focus return
   }
 
   _startCameraTransition(targetPos, targetLook) {
@@ -284,26 +312,9 @@ class Observatory3D {
 
   // ---- Our own safe settings init (replaces HudController.initSettings) ----
   _initOwnSettings() {
-    const overlay  = document.getElementById('settings-overlay');
-    const btn      = document.getElementById('settings-btn');
-    const closeBtn = document.getElementById('settings-close');
-    if (btn) btn.addEventListener('click', () => this._toggleSettings());
-    if (closeBtn) closeBtn.addEventListener('click', () => this._toggleSettings());
-    if (overlay) overlay.addEventListener('click', (e) => { if (e.target === overlay) this._toggleSettings(); });
-
-    // Tab switching
-    document.querySelectorAll('.stab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        document.querySelectorAll('.stab').forEach(t => {
-          t.classList.remove('active');
-          t.setAttribute('aria-selected', 'false');
-        });
-        document.querySelectorAll('.stab-content').forEach(c => c.classList.remove('active'));
-        tab.classList.add('active');
-        tab.setAttribute('aria-selected', 'true');
-        document.getElementById(`stab-${tab.dataset.stab}`)?.classList.add('active');
-      });
-    });
+    const dialog = document.getElementById('settings-dialog');
+    document.getElementById('settings-btn').addEventListener('click', () => this._toggleSettings());
+    dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
 
     const s = this.settings;
     const self = this;
@@ -324,17 +335,8 @@ class Observatory3D {
       });
     };
 
-    // Rendering tab
-    bindRange('opt-bloom', 'bloom', v => { this._postProcessing._bloomPass.strength = v; });
     bindRange('opt-exposure', 'exposure', v => { this._renderer.toneMappingExposure = v; });
-    bindRange('opt-vignette', 'vignette', v => { this._postProcessing._vignettePass.uniforms.uVignetteStrength.value = v; });
-
-    // Scene tab
     bindRange('opt-ambient', 'ambient', v => { this._ambient.intensity = v * 4.0; });
-    bindRange('opt-reflect', 'reflect', v => {
-      this._floorMat.roughness = 1.0 - v * 0.7;
-      this._floorMat.metalness = v * 0.5;
-    });
     bindRange('opt-fov', 'fov', v => {
       this._camera.fov = v;
       this._camera.updateProjectionMatrix();
@@ -357,16 +359,6 @@ class Observatory3D {
       });
     }
 
-    // Scenario select
-    const scenarioSel = document.getElementById('opt-scenario');
-    if (scenarioSel) {
-      scenarioSel.value = s.scenario || 'auto';
-      scenarioSel.addEventListener('change', e => {
-        s.scenario = e.target.value;
-        this._demoData.setScenario(e.target.value);
-      });
-    }
-
     // Data source
     const dsSel = document.getElementById('opt-data-source');
     if (dsSel) {
@@ -374,7 +366,7 @@ class Observatory3D {
       dsSel.addEventListener('change', e => {
         s.dataSource = e.target.value;
         const wsRow = document.getElementById('ws-url-row');
-        if (wsRow) wsRow.style.display = e.target.value === 'ws' ? 'flex' : 'none';
+        if (wsRow) wsRow.style.display = e.target.value === 'ws' ? 'grid' : 'none';
         if (e.target.value === 'ws') {
           const url = s.wsUrl || `ws://${location.hostname || 'localhost'}:8765/ws/sensing`;
           this._connectWS(url);
@@ -399,15 +391,23 @@ class Observatory3D {
     // Buttons
     const resetCamBtn = document.getElementById('btn-reset-camera');
     if (resetCamBtn) resetCamBtn.addEventListener('click', () => {
-      this._startCameraTransition(new THREE.Vector3(5, 4, 7), new THREE.Vector3(0, 1, 0));
+      this._startCameraTransition(this._defaultView(), LOOK_AT);
     });
     const resetBtn = document.getElementById('btn-reset-settings');
     if (resetBtn) resetBtn.addEventListener('click', () => {
-      Object.assign(s, DEFAULTS);
-      this._applyPostSettings();
-      this._renderer.toneMappingExposure = s.exposure;
-      this._camera.fov = s.fov;
-      this._camera.updateProjectionMatrix();
+      const { scenario, dataSource, wsUrl, renderMode } = s;
+      Object.assign(s, DEFAULTS, PAGE_DEFAULTS, { scenario, dataSource, wsUrl, renderMode, bodyOpacity: 0.95, skeletonOverlay: 0.2 });
+      const ranges = { 'opt-ambient': 'ambient', 'opt-exposure': 'exposure', 'opt-fov': 'fov', 'opt-body-opacity': 'bodyOpacity', 'opt-skeleton-overlay': 'skeletonOverlay' };
+      for (const [id, key] of Object.entries(ranges)) {
+        const el = document.getElementById(id);
+        el.value = s[key];
+        el.dispatchEvent(new Event('input')); // applies, shows and saves the value
+      }
+      for (const id of ['opt-room', 'opt-signal-field']) {
+        const el = document.getElementById(id);
+        el.checked = true;
+        el.dispatchEvent(new Event('change'));
+      }
     });
 
     this._grid.visible = s.grid !== false;
@@ -447,12 +447,12 @@ class Observatory3D {
     // Two-tier lifted grid (major 1m + minor 0.5m lines) above floor plane to avoid z-fighting
     this._grid = new THREE.Group();
     this._grid.position.y = 0.004;
-    const majorGrid = new THREE.GridHelper(12, 12, 0x2ca872, 0x20724d);
-    majorGrid.material.opacity = 0.55;
+    const majorGrid = new THREE.GridHelper(12, 12, 0x9aa3a8, 0x7d868b);
+    majorGrid.material.opacity = 0.32;
     majorGrid.material.transparent = true;
     majorGrid.material.depthWrite = false;
-    const minorGrid = new THREE.GridHelper(12, 24, 0x164a32, 0x103826);
-    minorGrid.material.opacity = 0.28;
+    const minorGrid = new THREE.GridHelper(12, 24, 0x7d868b, 0x7d868b);
+    minorGrid.material.opacity = 0.12;
     minorGrid.material.transparent = true;
     minorGrid.material.depthWrite = false;
     this._grid.add(minorGrid, majorGrid);
@@ -460,16 +460,16 @@ class Observatory3D {
 
     const boxGeo = new THREE.BoxGeometry(12, 4, 10);
     const edges = new THREE.EdgesGeometry(boxGeo);
-    this._roomWire = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x0a6b3a, opacity: 0.28, transparent: true }));
+    this._roomWire = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xaab2b6, opacity: 0.45, transparent: true }));
     this._roomWire.position.y = 2;
     this._scene.add(this._roomWire);
 
     const floorGeo = new THREE.PlaneGeometry(12, 10);
     this._floorMat = new THREE.MeshStandardMaterial({
-      color: 0x141c16,
+      color: 0x565d62,
       roughness: 1 - this.settings.reflect * 0.7,
       metalness: this.settings.reflect * 0.5,
-      emissive: 0x030605,
+      emissive: 0x000000,
       emissiveIntensity: 0.06,
     });
     const floor = new THREE.Mesh(floorGeo, this._floorMat);
@@ -478,11 +478,16 @@ class Observatory3D {
     this._scene.add(floor);
 
     // Walls: subtle back wall
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x141818, roughness: 0.85, emissive: 0x040606, emissiveIntensity: 0.04, side: THREE.BackSide });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x4a5156, roughness: 0.95 });
     const backWall = new THREE.Mesh(new THREE.PlaneGeometry(12, 4), wallMat);
     backWall.position.set(0, 2, -5);
     backWall.receiveShadow = true;
     this._scene.add(backWall);
+    const sideWall = new THREE.Mesh(new THREE.PlaneGeometry(10, 4), wallMat);
+    sideWall.position.set(-6, 2, 0);
+    sideWall.rotation.y = Math.PI / 2;
+    sideWall.receiveShadow = true;
+    this._scene.add(sideWall);
 
     // Table
     const tableMat = new THREE.MeshStandardMaterial({ color: 0x6b5840, roughness: 0.55, emissive: 0x1a1408, emissiveIntensity: 0.25 });
@@ -503,10 +508,10 @@ class Observatory3D {
       ant.rotation.z = i * 0.15;
       this._routerGroup.add(ant);
     }
-    this._routerLed = new THREE.Mesh(new THREE.SphereGeometry(0.025), new THREE.MeshBasicMaterial({ color: 0x00d878, transparent: true }));
+    this._routerLed = new THREE.Mesh(new THREE.SphereGeometry(0.025), new THREE.MeshBasicMaterial({ color: 0xeceeed, transparent: true }));
     this._routerLed.position.set(0.22, 0.07, 0.18);
     this._routerGroup.add(this._routerLed);
-    this._routerLight = new THREE.PointLight(0x2090ff, 1.2, 8);
+    this._routerLight = new THREE.PointLight(0xffffff, 0.6, 4);
     this._routerLight.position.set(0, 0.3, 0);
     this._routerGroup.add(this._routerLight);
     this._scene.add(this._routerGroup);
@@ -539,6 +544,7 @@ class Observatory3D {
     pp._vignettePass.uniforms.uVignetteStrength.value = this.settings.vignette;
     pp._vignettePass.uniforms.uGrainStrength.value = this.settings.grain;
     pp._vignettePass.uniforms.uChromaticStrength.value = this.settings.chromatic;
+    pp._vignettePass.uniforms.uWarmth.value = 0;
   }
   _applyColors() {} // No wireframe colors needed
 
@@ -548,8 +554,16 @@ class Observatory3D {
     const toggleBtn = document.getElementById('cv-toggle-btn');
     const noCamera = document.getElementById('cv-no-camera');
     if (startBtn) startBtn.addEventListener('click', async () => {
+      const message = document.getElementById('cv-message');
+      startBtn.disabled = true;
+      if (message) message.textContent = 'Waiting for the camera and the pose model\u2026';
       const ok = await this._cvManager.startCamera();
+      startBtn.disabled = false;
       if (ok && noCamera) noCamera.style.display = 'none';
+      else {
+        startBtn.textContent = 'Try again';
+        if (message) message.textContent = 'The webcam did not start. Check the camera permission in your browser.';
+      }
     });
     if (toggleBtn) toggleBtn.addEventListener('click', () => this._toggleCVPanel());
     document.querySelectorAll('.cv-mode-btn').forEach(btn => {
@@ -583,13 +597,10 @@ class Observatory3D {
     if (rmSel) rmSel.addEventListener('change', e => {
       this.settings.renderMode = e.target.value;
       for (const b of this._bodies) b.setRenderMode(e.target.value);
-      const label = document.getElementById('render-mode-label');
-      if (label) label.textContent = e.target.value.toUpperCase();
+      this._saveSettings();
     });
     this._bindRange3D('opt-body-opacity', 'bodyOpacity', v => { for (const b of this._bodies) b.setBodyOpacity(v); });
     this._bindRange3D('opt-skeleton-overlay', 'skeletonOverlay', v => { for (const b of this._bodies) b.setSkeletonOverlay(v); });
-    this._bindRange3D('opt-ssao', 'ssao');
-    this._bindRange3D('opt-muscle-detail', 'muscleDetail');
   }
   _bindRange3D(id, key, fn) {
     const el = document.getElementById(id);
@@ -602,33 +613,16 @@ class Observatory3D {
       this.settings[key] = v;
       if (val) val.textContent = v;
       if (fn) fn(v);
+      this._saveSettings();
     });
   }
 
   // ---- Keyboard ----
   _initKeyboard() {
     window.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        if (this._hud.settingsOpen) {
-          e.preventDefault();
-          this._toggleSettings();
-          return;
-        }
-        const hud = document.getElementById('hud');
-        if (hud?.classList.contains('panels-open')) {
-          e.preventDefault();
-          hud.classList.remove('panels-open');
-          const toggleBtn = document.getElementById('panels-toggle-btn');
-          if (toggleBtn) {
-            toggleBtn.setAttribute('aria-expanded', 'false');
-            toggleBtn.focus();
-          }
-          return;
-        }
-      }
-      if (this._hud.settingsOpen) return;
+      if (document.getElementById('settings-dialog').open || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target?.closest?.('input, textarea, select')) return;
-      if (e.key === ' ' && e.target?.closest?.('button, a')) return;
+      if (e.key === ' ' && e.target?.closest?.('button, a, summary')) return;
 
       switch (e.key.toLowerCase()) {
         case 'a': this._toggleAutopilot(); break;
@@ -838,39 +832,26 @@ class Observatory3D {
     };
   }
 
-  _updateProvenanceUI(live, hasServerVitals, hasServerHr) {
-    const key = `${live ? 1 : 0}|${hasServerVitals ? 1 : 0}|${hasServerHr ? 1 : 0}`;
+  _updateProvenanceUI(live, fromServer, hasServerHr) {
+    const key = `${live}|${fromServer}|${hasServerHr}`;
     if (key === this._provenanceKey) return;
     this._provenanceKey = key;
 
-    const vitalsPill = document.getElementById('vitals-source-pill');
-    const hrPill = document.getElementById('hr-source-pill');
-    const signalPill = document.getElementById('signal-source-pill');
-    const simPills = document.querySelectorAll('[data-sim-pill]');
-    const simLegend = document.getElementById('legend-sim-text');
-    const hrLegend = document.getElementById('legend-hr-text');
-
-    if (live) {
-      if (vitalsPill) { vitalsPill.textContent = hasServerVitals ? 'SERVER' : 'PARTIAL'; vitalsPill.className = 'source-pill source-pill--live'; }
-      if (signalPill) { signalPill.textContent = 'LIVE CSI'; signalPill.className = 'source-pill source-pill--live'; }
-      simPills.forEach(p => { p.textContent = 'LIVE'; p.className = 'source-pill source-pill--live'; });
-      if (hrPill) {
-        hrPill.textContent = hasServerHr ? 'MEASURED' : 'SERVER ONLY';
-        hrPill.className = hasServerHr ? 'source-pill source-pill--live' : 'source-pill source-pill--server';
-      }
-      if (simLegend) simLegend.textContent = 'Measured: server RSSI/CSI; 3D figure pose remains inferred';
-      if (hrLegend) hrLegend.textContent = 'Heart rate: from server vital_signs ("--" if omitted)';
-    } else {
-      if (vitalsPill) { vitalsPill.textContent = 'SIMULATED'; vitalsPill.className = 'source-pill source-pill--sim'; }
-      if (signalPill) { signalPill.textContent = 'SIMULATED'; signalPill.className = 'source-pill source-pill--sim'; }
-      simPills.forEach(p => { p.textContent = 'SIM'; p.className = 'source-pill source-pill--sim'; });
-      if (hrPill) {
-        hrPill.textContent = hasServerHr ? 'SERVER SIM' : 'SERVER ONLY';
-        hrPill.className = hasServerHr ? 'source-pill source-pill--sim' : 'source-pill source-pill--server';
-      }
-      if (simLegend) simLegend.textContent = 'Simulated: RSSI, variance, motion, respiration, confidence, presence & 3D pose';
-      if (hrLegend) hrLegend.textContent = 'Heart rate: "--" unless server sends vital_signs';
-    }
+    const kind = live ? 'live' : 'sim';
+    const main = document.getElementById('data-source');
+    main.className = `source source--${kind}`;
+    document.getElementById('data-source-text').textContent = live ? 'Live from your sensing server' : 'Simulated data';
+    document.getElementById('data-source-detail').textContent = live
+      ? 'Readings come from the server. The figure and its position are inferred.'
+      : fromServer ? 'Your sensing server is connected, but it reports simulated data.'
+        : 'Nothing here comes from a sensor.';
+    const signal = document.getElementById('signal-source');
+    signal.className = `source source--${kind}`;
+    signal.textContent = live ? 'From server' : 'Simulated';
+    document.getElementById('vitals-note').hidden = hasServerHr;
+    this._setFieldTint(live);
+    this._trendLive = live;
+    this._trend = [];
   }
 
   // ---- Animation Loop ----
@@ -897,7 +878,7 @@ class Observatory3D {
 
     const hasServerVitals = fromServer && !!data._hasServerVitals;
     const hasServerHr = hasServerVitals && Number.isFinite(data.vital_signs?.heart_rate_bpm) && data.vital_signs.heart_rate_bpm > 0;
-    this._updateProvenanceUI(live, hasServerVitals, hasServerHr);
+    this._updateProvenanceUI(live, fromServer, hasServerHr);
 
     // Heart rate stays "--" unless the server actually sent vital_signs
     const hudData = hasServerVitals
@@ -905,11 +886,11 @@ class Observatory3D {
       : { ...data, vital_signs: { ...(data?.vital_signs || {}), heart_rate_bpm: 0 } };
 
     // Updates
-    this._nebula.update(dt, elapsed);
     this._scenarioProps.update(data, this._demoData.currentScenario);
     this._updateBodies(data, elapsed);
     this._updateSignalField(data);
     this._hud.updateHUD(hudData, this._demoData);
+    this._updateCaption(live, fromServer, data);
     this._hud.updateSparkline(data);
     this._updateDensePoseCanvas(elapsed);
 
@@ -1066,19 +1047,52 @@ class Observatory3D {
     this._cvManager.renderDensePoseCanvas(dpCanvas, this._primaryKeypoints);
   }
 
+  _drawSignalTrend(rssi) {
+    const canvas = document.getElementById('rssi-sparkline');
+    if (!Number.isFinite(rssi) || !canvas) return;
+    this._trend ??= [];
+    if (!this._demoData.paused) this._trend.push(rssi);
+    if (this._trend.length > 240) this._trend.shift();
+    const ctx = canvas.getContext('2d');
+    const { width: w, height: h } = canvas;
+    ctx.clearRect(0, 0, w, h);
+    ctx.beginPath();
+    this._trend.forEach((v, i) => {
+      const y = h - Math.max(0, Math.min(1, (v + 80) / 60)) * h;
+      ctx.lineTo((i / 239) * w, y);
+    });
+    ctx.strokeStyle = this._trendLive ? '#66d198' : '#f0b44c';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash(this._trendLive ? [] : [5, 3]);
+    ctx.stroke();
+  }
+
+  _updateCaption(live, fromServer, data) {
+    let text = SCENES[this._demoData.currentScenario] || '';
+    if (fromServer) {
+      const level = String(data.classification?.motion_level || 'unknown').replaceAll('_', ' ');
+      text = `${live ? 'The server reports' : 'The server reports, from simulated data'}: ${level}.`;
+    }
+    if (text === this._caption) return;
+    this._caption = text;
+    document.getElementById('scenario-description').textContent = text;
+  }
+
+  /** Amber while simulated, green when a server supplies the field. */
+  _setFieldTint(live) {
+    this._fieldTint = live ? [0.25, 0.75, 0.45] : [0.95, 0.6, 0.18];
+  }
+
   _updateSignalField(data) {
     const field = data?.signal_field?.values;
     if (!field) return;
     const count = Math.min(field.length, 400);
+    const [r, g, b] = this._fieldTint;
     for (let i = 0; i < count; i++) {
-      const v = field[i] || 0;
-      let r, g, b;
-      if (v < 0.3) { r = 0; g = v * 1.5; b = v * 0.3; }
-      else if (v < 0.6) { const t = (v - 0.3) / 0.3; r = t * 0.3; g = 0.45 + t * 0.4; b = 0.09 - t * 0.05; }
-      else { const t = (v - 0.6) / 0.4; r = 0.3 + t * 0.7; g = 0.85 - t * 0.2; b = 0.04; }
-      this._fieldColors[i * 3] = r;
-      this._fieldColors[i * 3 + 1] = g;
-      this._fieldColors[i * 3 + 2] = b;
+      const v = Math.min(1, field[i] || 0);
+      this._fieldColors[i * 3] = r * v;
+      this._fieldColors[i * 3 + 1] = g * v;
+      this._fieldColors[i * 3 + 2] = b * v;
     }
     this._fieldPoints.geometry.attributes.color.needsUpdate = true;
   }
@@ -1098,19 +1112,12 @@ class Observatory3D {
   }
 
   _onResize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const [w, h] = this._viewSize();
     this._camera.aspect = w / h;
     this._camera.updateProjectionMatrix();
     this._renderer.setSize(w, h);
     this._postProcessing.resize(w, h);
     this._postProcessing._bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
-    if (w >= NARROW_BREAKPOINT_PX) {
-      const hud = document.getElementById('hud');
-      if (hud?.classList.contains('panels-open')) {
-        hud.classList.remove('panels-open');
-        document.getElementById('panels-toggle-btn')?.setAttribute('aria-expanded', 'false');
-      }
-    }
   }
 }
 

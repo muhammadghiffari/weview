@@ -285,9 +285,7 @@ export class CVHybridManager {
       const pB = pt(MP_TO_COCO[b]);
       if (pA.vis < 0.3 || pB.vis < 0.3) continue;
       const alpha = Math.min(pA.vis, pB.vis);
-      ctx.strokeStyle = `rgba(0,216,120,${alpha * 0.85})`;
-      ctx.shadowColor = '#00d878';
-      ctx.shadowBlur = 6;
+      ctx.strokeStyle = `rgba(120,191,242,${alpha * 0.9})`;
       ctx.beginPath();
       ctx.moveTo(pA.x, pA.y);
       ctx.lineTo(pB.x, pB.y);
@@ -295,13 +293,11 @@ export class CVHybridManager {
     }
 
     // Draw joints
-    ctx.shadowBlur = 8;
     for (let i = 0; i < 17; i++) {
       const p = pt(MP_TO_COCO[i]);
       if (p.vis < 0.3) continue;
       const isKey = [0, 5, 6, 11, 12].includes(i);
-      ctx.fillStyle = isKey ? `rgba(255,64,96,${p.vis})` : `rgba(0,200,255,${p.vis * 0.8})`;
-      ctx.shadowColor = isKey ? '#ff4060' : '#00c8ff';
+      ctx.fillStyle = `rgba(210,234,252,${p.vis})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, isKey ? 5 : 3, 0, Math.PI * 2);
       ctx.fill();
@@ -327,9 +323,9 @@ export class CVHybridManager {
 
     if (!kps || kps.length < 17) {
       ctx.fillStyle = 'rgba(197,209,222,0.85)';
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = '13px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('NO PERSON DETECTED', w * 0.5, h * 0.5);
+      ctx.fillText('Nobody in the scene', w * 0.5, h * 0.5);
       ctx.textAlign = 'start';
       return;
     }

@@ -14,26 +14,11 @@ MEDIA_DIR = ROOT / "docs" / "fork" / "media"
 SRC_DIR = MEDIA_DIR / "src"
 
 FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="WeView logo">
-  <defs>
-    <linearGradient id="wv-grad" x1="8" y1="54" x2="56" y2="10" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#10b981"/>
-      <stop offset="52%" stop-color="#3b82f6"/>
-      <stop offset="100%" stop-color="#8b5cf6"/>
-    </linearGradient>
-    <radialGradient id="wv-glow" cx="50%" cy="45%" r="55%">
-      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#030712" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#030712" stroke="#1e293b" stroke-width="2.5"/>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#wv-glow)"/>
-  <!-- RF wave arcs -->
-  <path d="M18 19 C26 11, 38 11, 46 19" fill="none" stroke="url(#wv-grad)" stroke-width="3.2" stroke-linecap="round" opacity="0.55"/>
-  <path d="M23 24 C28 19, 36 19, 41 24" fill="none" stroke="url(#wv-grad)" stroke-width="3.2" stroke-linecap="round" opacity="0.8"/>
-  <!-- Geometric pi mark -->
-  <path d="M15 31 H49" fill="none" stroke="url(#wv-grad)" stroke-width="5.2" stroke-linecap="round"/>
-  <path d="M25 31 V47 C25 50 22 51 19.5 50" fill="none" stroke="url(#wv-grad)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M39 31 V44.5 C39 48.5 41.5 50.5 46 49.5" fill="none" stroke="url(#wv-grad)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect width="64" height="64" rx="12" fill="#15181a"/>
+  <g fill="none" stroke="#fbfbfa" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 19c8-8 20-8 28 0" stroke="#f0b44c" stroke-dasharray="1 8"/>
+    <path d="M15 31h34M25 31v16c0 3-3 4-5.5 3M39 31v13.5c0 4 2.5 6 7 5"/>
+  </g>
 </svg>
 """
 
@@ -77,9 +62,27 @@ def render_pngs() -> None:
                     errors.extend(f"{url_path}: {err}" for err in page_errors)
                 print(f"Rendered {out_path.relative_to(ROOT)} ({width}x{height}, errors={len(page_errors)})")
 
-            snap("docs/fork/media/src/social-card.html?variant=og", UI_ASSETS / "og-image.png", 1200, 630)
-            snap("docs/fork/media/src/social-card.html?variant=social", MEDIA_DIR / "social-preview.png", 1280, 640)
-            snap("ui/weview.html", MEDIA_DIR / "landing.png", 1280, 720, full_page=True)
+            def demo(url_path: str, out_name: str, width: int, height: int, selector: str | None, wait_ms: int) -> None:
+                """Photograph the part of a demo page that shows its content."""
+                page = browser.new_page(viewport={"width": width, "height": height})
+                page.on("pageerror", lambda e: errors.append(f"{url_path}: pageerror: {e}"))
+                page.goto(f"{base_url}/{url_path}", wait_until="load")
+                if "pose-fusion" in url_path:
+                    page.click("#simulated-only-btn")
+                page.add_style_tag(content=".caption, .pose-state { display: none !important; }")
+                page.wait_for_timeout(wait_ms)
+                target = page.locator(selector) if selector else page
+                target.screenshot(path=str(UI_ASSETS / out_name), type="jpeg", quality=82)
+                page.close()
+                print(f"Rendered ui/assets/{out_name}")
+
+            # The landing page and the card use these, so they come first.
+            demo("ui/observatory-3d.html", "demo-observatory-3d.jpg", 1620, 900, "#stage", 9000)
+            demo("ui/pose-fusion-weview.html", "demo-pose.jpg", 1300, 592, "main", 4000)
+            demo("ui/observatory.html", "demo-observatory-2d.jpg", 1280, 720, None, 9000)
+            snap("docs/fork/media/src/social-card.html", UI_ASSETS / "og-image.png", 1200, 630)
+            snap("docs/fork/media/src/social-card.html", MEDIA_DIR / "social-preview.png", 1280, 640)
+            snap("ui/weview.html", MEDIA_DIR / "landing.png", 1280, 960)
 
             browser.close()
     finally:
