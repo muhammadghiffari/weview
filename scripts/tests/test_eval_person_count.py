@@ -82,6 +82,26 @@ class RowFromPayloadTest(unittest.TestCase):
         self.assertNotIn("HomeNetwork", json.dumps(row))
 
 
+class CalibratedFieldsTest(unittest.TestCase):
+    def test_calibrated_verdict_is_recorded_next_to_the_heuristic(self):
+        payload = frame(estimated_persons=1,
+                        calibrated_presence_evidence={"presence": False, "person_count": 0})
+        row = rec.row_from_payload(payload, 1.0)
+        self.assertEqual((row["count"], row["calibrated_presence"], row["calibrated_count"]),
+                         (1, False, 0))
+
+    def test_calibrated_fields_survive_a_no_count_row(self):
+        payload = frame(calibrated_presence_evidence={"presence": True, "person_count": 2})
+        row = rec.row_from_payload(payload, 1.0)
+        self.assertEqual((row["status"], row["calibrated_count"]), ("no_count", 2))
+
+    def test_missing_or_malformed_evidence_adds_nothing(self):
+        for evidence in (None, "x", {"presence": True}, {"presence": "yes", "person_count": 1},
+                         {"presence": True, "person_count": -1}, {"presence": True, "person_count": True}):
+            with self.subTest(evidence):
+                self.assertEqual(rec.calibrated_fields(evidence), {})
+
+
 class RecordLoopTest(unittest.TestCase):
     def test_records_until_duration_and_turns_failures_into_rows(self):
         clock = [100.0]
@@ -345,6 +365,29 @@ class EvaluateTest(unittest.TestCase):
         self.assertIn("label      0      1      2     3+", text)
 
 
+class SelectDetectorTest(unittest.TestCase):
+    def test_calibrated_detector_scores_the_field_model(self):
+        rows = [dict(ok(t, 1), calibrated_presence=False, calibrated_count=0) for t in range(0, 10)]
+        rows.append({"t": 10, "status": "no_count", "presence": True, "calibrated_count": 0,
+                     "calibrated_presence": False})
+        labels = ev.parse_labels(["start_s,end_s,count", "0,11,0"])
+        heuristic = ev.evaluate(ev.select_detector(rows, "heuristic"), labels)
+        calibrated = ev.evaluate(ev.select_detector(rows, "calibrated"), labels)
+        self.assertEqual((heuristic["exact_accuracy"], heuristic["rows_scored"]), (0.0, 10))
+        self.assertEqual((calibrated["exact_accuracy"], calibrated["rows_scored"]), (1.0, 11))
+
+    def test_rows_without_calibrated_fields_are_missing_for_that_detector(self):
+        rows = [ok(t, 0) for t in range(0, 10)]
+        selected = ev.select_detector(rows, "calibrated")
+        self.assertTrue(all(r["status"] == "no_calibrated" and "count" not in r for r in selected))
+        report = ev.evaluate(selected, ev.parse_labels(["start_s,end_s,count", "0,10,0"]))
+        self.assertEqual((report["rows_scored"], report["missing_rate"]), (0, 1.0))
+
+    def test_unknown_detector(self):
+        with self.assertRaises(ev.InputError):
+            ev.select_detector([ok(0, 0)], "radar")
+
+
 class MainTest(unittest.TestCase):
     def test_main_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -357,7 +400,8 @@ class MainTest(unittest.TestCase):
             stdout = io.StringIO()
             with contextlib.redirect_stdout(stdout):
                 self.assertEqual(ev.main([recording, labels, "--margin", "0", "--json"]), 0)
-            self.assertEqual(json.loads(stdout.getvalue())["exact_accuracy"], 1.0)
+            report = json.loads(stdout.getvalue())
+            self.assertEqual((report["exact_accuracy"], report["detector"]), (1.0, "heuristic"))
             with open(labels, "w") as fh:
                 fh.write("bad header\n")
             with contextlib.redirect_stderr(io.StringIO()):

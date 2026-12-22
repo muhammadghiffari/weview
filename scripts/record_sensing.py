@@ -53,6 +53,23 @@ def clean_source(source: object) -> Optional[str]:
     return source
 
 
+def calibrated_fields(evidence: object) -> dict:
+    """The calibrated field model's verdict, when the frame carries one.
+
+    ``calibrated_presence_evidence`` is the server's second detector, bound to
+    an empty-room calibration; it is absent until a calibration completes.
+    Returns ``calibrated_presence``/``calibrated_count``, or nothing.
+    """
+    if not isinstance(evidence, dict):
+        return {}
+    count = evidence.get("person_count")
+    presence = evidence.get("presence")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0 \
+            or not isinstance(presence, bool):
+        return {}
+    return {"calibrated_presence": presence, "calibrated_count": count}
+
+
 def row_from_payload(payload: object, t: float, max_age_s: float = DEFAULT_MAX_AGE_S) -> dict:
     """Reduce one ``/api/v1/sensing/latest`` response to a recording row.
 
@@ -82,6 +99,7 @@ def row_from_payload(payload: object, t: float, max_age_s: float = DEFAULT_MAX_A
 
     presence = bool(classification.get("presence", False))
     row.update(tick=payload.get("tick"), presence=presence)
+    row.update(calibrated_fields(payload.get("calibrated_presence_evidence")))
     if "estimated_persons" not in payload or payload["estimated_persons"] is None:
         if presence:
             return dict(row, status="no_count")
