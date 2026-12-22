@@ -9,11 +9,13 @@ const env = (globalThis as { process?: { env?: Record<string, string | undefined
 const base = env.NVSIM_BASE ?? '/';
 
 // WeView: the sensing server sends no CORS headers, so the dashboard posts
-// camera hints to its own origin and the dev/preview server forwards
-// /api/v1 to the sensing server's HTTP port. changeOrigin rewrites Host to
-// the target, which the server's Host allowlist accepts.
+// camera hints to its own origin and the dev/preview server forwards that
+// one path to the sensing server's HTTP port. Only this path: with
+// `vite --host`, a wider proxy would hand LAN clients every /api/v1
+// endpoint of a loopback-only server. changeOrigin rewrites Host to the
+// target, which the server's Host allowlist accepts.
 const sensingProxy = {
-  '/api/v1': { target: env.SENSING_HTTP ?? 'http://localhost:8080', changeOrigin: true },
+  '/api/v1/camera-hint': { target: env.SENSING_HTTP ?? 'http://localhost:8080', changeOrigin: true },
 };
 
 export default defineConfig({

@@ -110,6 +110,10 @@ export class NvSettingsDrawer extends LitElement {
       color: var(--ink); font-family: var(--mono); font-size: 12px;
       outline: none;
     }
+    input[type="text"]:focus-visible, input[type="password"]:focus-visible {
+      border-color: var(--accent, var(--ink));
+      box-shadow: 0 0 0 2px var(--accent, var(--ink));
+    }
   `;
 
   override connectedCallback(): void {

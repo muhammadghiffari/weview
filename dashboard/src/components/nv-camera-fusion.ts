@@ -151,6 +151,7 @@ export class NvCameraFusion extends LitElement {
     super.disconnectedCallback();
     this._disposeHint?.();
     this._disposeHint = null;
+    hintStatus.value = 'idle'; // a stale result must not outlive the camera
     this._generation++;
     this._stopCamera();
   }
@@ -322,9 +323,8 @@ export class NvCameraFusion extends LitElement {
 
       <div class=${this._phase === 'denied' || this._phase === 'model-failed' ? 'status error' : 'status'}
         role="status" aria-live="polite">${this._statusText()}</div>
-      ${this._hint !== 'idle' ? html`
-        <div class=${this._hint === 'sent' ? 'status' : 'status error'}>${this._hintText()}</div>
-      ` : ''}
+      <div class=${this._hint === 'sent' || this._hint === 'idle' ? 'status' : 'status error'}
+        role="status" aria-live="polite" ?hidden=${this._hint === 'idle'}>${this._hintText()}</div>
     `;
   }
 

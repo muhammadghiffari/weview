@@ -4,8 +4,8 @@ import {
   wifiPersons, type FusionPerson,
 } from './appStore';
 import {
-  KP_NAMES, hintEndpoint, mediapipeToCoco, parseWifiPersons, sendCameraHint, setBackendUrl,
-  startFusionEngine,
+  KP_NAMES, hintEndpoint, mediapipeToCoco, parseWifiPersons, resetHintThrottle, sendCameraHint,
+  setBackendUrl, startFusionEngine,
 } from './fusionEngine';
 
 describe('parseWifiPersons', () => {
@@ -112,6 +112,33 @@ describe('sendCameraHint', () => {
     expect(await sendCameraHint(1, 0.9, t0 + 499)).toBeNull();
     expect(await sendCameraHint(1, Number.NaN, tick())).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the camera count, not the blended count, in blend mode', async () => {
+    // The WiFi count already contains earlier hints; sending max(camera, WiFi)
+    // would feed a wrong count back to the server and keep it there.
+    vi.stubGlobal('fetch', respond(200));
+    startFusionEngine();
+    const cam: FusionPerson = {
+      id: 1, source: 'camera', confidence: 0.55,
+      keypoints: KP_NAMES.map(name => ({ name, x: 10, y: 20, z: 0, confidence: 0.55 })),
+    };
+    // Set the scene first: 1 person on camera, 2 reported by WiFi.
+    cameraPersons.value = [cam];
+    cameraConfidence.value = 0.55;
+    cameraActive.value = true;
+    parseWifiPersons({ estimated_persons: 2, persons: [{ id: 1 }, { id: 2 }] });
+    // Then let exactly one fusion run send a hint.
+    const fetchMock = respond(200);
+    vi.stubGlobal('fetch', fetchMock);
+    resetHintThrottle();
+    cameraConfidence.value = 0.56;
+    await Promise.resolve();
+    expect(fusionMode.value).toBe('blend');
+    expect(fusedPersons.value).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+    expect(body.person_count).toBe(1);
   });
 
   it('lets an explicit backend origin override the proxied path', () => {
