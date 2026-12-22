@@ -23,3 +23,6 @@ python3 scripts/eval_person_count.py docs/fork/eval/runs/2026-12-22-session2.jso
 
 Session 1 was recorded before the recorder stored the calibrated model's
 output, so it can only be scored with `--detector heuristic`.
+
+The two `raw-session*.labels.csv` files belong to raw packet recordings that
+are not in the repository; see [the CSI stream findings](../../csi-stream-findings.md).

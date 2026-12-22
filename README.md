@@ -12,6 +12,7 @@ All my changes, as commits on top of upstream: [compare `ac57340...main`](https:
 
 - **Camera-assisted person count.** `POST /api/v1/camera-hint` in [`main.rs`](v2/crates/wifi-densepose-sensing-server/src/main.rs) takes a person count from the browser and, for 2 seconds, uses it instead of the WiFi count above 0.80 confidence, or weights it 70/30 above 0.50 (camera counts are capped at 3). A body with a missing or mistyped field is rejected (422). Ten unit tests cover the thresholds, rounding, the 2-second expiry, the cap, input validation, the token check and how the hint combines with the room count. These test the rule, not its usefulness: no measurement shows it improves accuracy.
 - **Person-count evaluation tool.** [`record_sensing.py`](scripts/record_sensing.py) records the server's room-level count from `GET /api/v1/sensing/latest`; [`eval_person_count.py`](scripts/eval_person_count.py) scores a recording against hand-written time-interval labels: exact and presence accuracy next to a most-common-count baseline, mean absolute error, a confusion matrix and the share of labelled time without data. It warns about simulated sources and low-coverage intervals. Upstream's `presence_benchmark.py` and `track_benchmark.py` need a radar reference; this works with a stopwatch and a CSV. It can score the server's heuristic count or its calibrated field model (`--detector`). Standard-library Python with 41 unit tests on synthetic rows, run in CI, and used on two short sessions with one board (see [Measured results](#measured-results)).
+- **Raw CSI recording and offline replay.** `wsl_udp_bridge.py --record` saves the packets, [`csi_stream_tools.py`](scripts/csi_stream_tools.py) summarises them and scores a replay, and a [replay example](v2/crates/wifi-densepose-signal/examples/weview_replay_field_model.rs) runs them through the calibrated field model without the server. 9 unit tests on synthetic packets, run in CI.
 - **Windows + WSL2 field setup.** Guides for [three nodes](docs/fork/esp32-3-node-windows.md) and for [one node plus a measurement session](docs/fork/single-node-measurement.md), a UDP bridge ([`scripts/wsl_udp_bridge.py`](scripts/wsl_udp_bridge.py)) and a provisioning script ([`reprovision-all.ps1`](firmware/esp32-csi-node/reprovision-all.ps1)) for running ESP32-S3 nodes behind a Windows hotspot.
 - **NVSim dashboard webcam overlay.** A webcam pose component ([`nv-camera-fusion.ts`](dashboard/src/components/nv-camera-fusion.ts)), a skeleton overlay ([`nv-pose-overlay.ts`](dashboard/src/components/nv-pose-overlay.ts)) and a camera/WiFi fusion store ([`fusionEngine.ts`](dashboard/src/store/fusionEngine.ts), with [unit tests](dashboard/src/store/fusionEngine.test.ts)). A person the server reports without keypoints is drawn dashed and labelled "placeholder". The camera count is posted to `/api/v1/camera-hint` (with an optional token from Settings, kept in memory only), and whether it arrived is shown under the camera status.
 - **Three browser demo pages with simulated data:** a [landing page](ui/weview.html), a [3D observatory](ui/observatory-3d.html) and a [webcam pose demo](ui/pose-fusion-weview.html). Simulated values are labelled as such on screen. The 3D observatory is built on RuView's observatory modules (demo data generator, pose system, scene props, HUD) and the pose demo on RuView's pose-fusion modules (CSI simulator, canvas renderer, keypoint definitions); my part is the page layout, the webcam (MediaPipe) path and the labelling.
@@ -25,7 +26,7 @@ All my changes, as commits on top of upstream: [compare `ac57340...main`](https:
 
 ## Hardware
 
-I built and ran a 3-node ESP32-S3 setup in May 2026 on an older RuView base. It has **not** been re-tested on the current base: the boards have since been split up and only one node is available now. With the current code, the only hardware results are the two one-node sessions under [Measured results](#measured-results).
+I built and ran a 3-node ESP32-S3 setup in May 2026 on an older RuView base. It has **not** been re-tested on the current base: the boards have since been split up and only one node is available now. With the current code, the only hardware results are the one-node sessions under [Measured results](#measured-results).
 
 ## Measured results
 
@@ -37,6 +38,8 @@ Two short sessions on 22 December 2026 with one ESP32-S3 node in one room, after
 | 2 | 817 with me inside, 113 empty | 87.8% exact | 12.2% exact | 87.8% |
 
 Neither detector changed its answer when the room went from empty to occupied or back: in every scored row the heuristic reported 1 person and the calibrated model 0. So this setup showed **no working presence or count detection**; the 87.8% in session 2 is only the share of time I was inside. 8 to 9% of the expected rows had no usable frame (request timeouts against a debug build, stale frames). These are two sessions of a few minutes each, one person, one room and one node, with labels from my own report of when I entered and left, so they say nothing about other rooms or more nodes.
+
+I then recorded raw packets to find the cause. The stream mixes two groups of signal strength (probably two transmitters) and two frame widths, and a fluctuation-based rule I tried offline did not detect presence reliably either, so it is not in the server. Numbers, limits and next steps: [CSI stream findings](docs/fork/csi-stream-findings.md).
 
 ## Demo
 
@@ -58,15 +61,16 @@ cargo run -p wifi-densepose-sensing-server --no-default-features -- --source sim
 cargo test -p wifi-densepose-sensing-server --no-default-features   # from v2/
 cd ../dashboard && npm ci && npm run build
 cd .. && PYTHONPATH=scripts python3 -m unittest discover -s scripts/tests -p "test_eval_person_count.py"
+PYTHONPATH=scripts python3 -m unittest discover -s scripts/tests -p "test_csi_stream_tools.py"
 ```
 
-I ran these on Ubuntu 24.04 (WSL2) with Rust 1.89, Node 22 and Python 3.12 on 22 December 2026: 1164 Rust tests passed, 0 failed, the build exited 0, the evaluation-tool tests passed (41 now), and the server answered `/health` with `"source":"simulated"`. [fork-ci](https://github.com/muhammadghiffari/weview/actions/workflows/fork-ci.yml) runs the same test and build commands on every push. The sensing server needs the OpenSSL development headers (`libssl-dev` and `pkg-config` on Ubuntu).
+I ran these on Ubuntu 24.04 (WSL2) with Rust 1.89, Node 22 and Python 3.12 on 22 December 2026: 1164 Rust tests passed, 0 failed, the build exited 0, the evaluation-tool tests passed (41 now, plus 9 for the CSI stream tools), and the server answered `/health` with `"source":"simulated"`. [fork-ci](https://github.com/muhammadghiffari/weview/actions/workflows/fork-ci.yml) runs the same test and build commands on every push. The sensing server needs the OpenSSL development headers (`libssl-dev` and `pkg-config` on Ubuntu).
 
 With hardware, follow the [single-node guide](docs/fork/single-node-measurement.md) or the [3-node guide](docs/fork/esp32-3-node-windows.md) (neither run on the current base yet; see [Hardware](#hardware)).
 
 ## Known limitations
 
-- The only measurements are two short one-node sessions, in which neither detector told an empty room from an occupied one; see [Measured results](#measured-results).
+- The only measurements are short one-node sessions, in which no detector reliably told an empty room from an occupied one; see [Measured results](#measured-results).
 - The move to the December 2026 code base was checked with the Rust tests only, not on the boards.
 - With camera confidence above 0.80, the reported count is the camera's, not WiFi's.
 - `/api/v1/camera-hint` is open unless `RUVIEW_API_TOKEN` is set. With an OAuth issuer configured instead, it needs the `sensing:admin` scope.
