@@ -63,3 +63,4 @@ jobs:
           cache-dependency-path: dashboard/package-lock.json
       - run: npm ci
       - run: npm run build
+      - run: npx vitest run src/store/fusionEngine.test.ts
