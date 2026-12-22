@@ -37,6 +37,11 @@ const latency = { video: 0, csi: 0, fusion: 0, total: 0 };
 // === Components ===
 const csiSimulator = new CsiSimulator({ subcarriers: 52, timeWindow: 56 });
 const renderer = new CanvasRenderer();
+// Same colours as the page: blue is the webcam, amber is simulated.
+Object.assign(renderer.colors, {
+  joint: '#78bff2', jointGlow: 'rgba(120, 191, 242, 0.35)', limb: '#a5d5f8', limbGlow: 'rgba(120, 191, 242, 0.12)',
+  csiJoint: '#f0b44c', csiLimb: '#f0b44c', videoEmb: '#78bff2', csiEmb: '#f0b44c', fusedEmb: '#adb4b8',
+});
 
 // === DOM Elements ===
 const webcamEl = document.getElementById('webcam');
@@ -48,7 +53,6 @@ const embeddingCanvas = document.getElementById('embedding-canvas');
 const embeddingCtx = embeddingCanvas.getContext('2d');
 
 const modeSelect = document.getElementById('mode-select');
-const statusDot = document.getElementById('status-dot');
 const statusLabel = document.getElementById('status-label');
 const fpsDisplay = document.getElementById('fps-display');
 const cameraPrompt = document.getElementById('camera-prompt');
@@ -61,23 +65,20 @@ const connectWsBtn = document.getElementById('connect-ws-btn');
 
 const videoBar = document.getElementById('video-bar');
 const csiBar = document.getElementById('csi-bar');
-const fusedBar = document.getElementById('fused-bar');
 const videoBarVal = document.getElementById('video-bar-val');
 const csiBarVal = document.getElementById('csi-bar-val');
-const fusedBarVal = document.getElementById('fused-bar-val');
 const latVideoEl = document.getElementById('lat-video');
 const latCsiEl = document.getElementById('lat-csi');
-const latFusionEl = document.getElementById('lat-fusion');
 const latTotalEl = document.getElementById('lat-total');
 const poseStateEl = document.getElementById('pose-state');
 const promptTextEl = document.getElementById('camera-prompt-text');
 const csiBadgeEl = document.getElementById('csi-source-badge');
-const rssiBadgeEl = document.getElementById('rssi-source-badge');
+const simulatedOnlyBtn = document.getElementById('simulated-only-btn');
+const wsStatusEl = document.getElementById('ws-status');
+const morePanel = document.getElementById('more-panel');
 const backendEl = document.getElementById('cnn-backend');
 
-const rssiBarEl = document.getElementById('rssi-bar');
 const rssiValueEl = document.getElementById('rssi-value');
-const rssiQualityEl = document.getElementById('rssi-quality');
 const rssiSparkCanvas = document.getElementById('rssi-sparkline');
 const rssiSparkCtx = rssiSparkCanvas ? rssiSparkCanvas.getContext('2d') : null;
 const rssiHistory = [];
@@ -104,7 +105,7 @@ async function loadMediaPipe() {
   if (poseLandmarker || mpLoading) return;
   mpLoading = true;
   mpFailed = false;
-  statusLabel.textContent = 'LOADING MODEL';
+  statusLabel.textContent = 'Loading the pose model';
   if (backendEl) backendEl.textContent = 'MediaPipe Pose Landmarker (lite), loading…';
 
   try {
@@ -116,12 +117,12 @@ async function loadMediaPipe() {
       runningMode: 'VIDEO',
       numPoses: 1,
     });
-    statusLabel.textContent = 'CAMERA ON';
+    statusLabel.textContent = 'Webcam on';
     if (backendEl) backendEl.textContent = 'MediaPipe Pose Landmarker (lite), running in this tab';
   } catch (e) {
     mpFailed = true;
     console.warn('[PoseFusion] MediaPipe did not load:', e && e.message ? e.message : e);
-    statusLabel.textContent = 'NO MODEL';
+    statusLabel.textContent = 'Pose model not loaded';
     if (backendEl) backendEl.textContent = 'MediaPipe Pose Landmarker did not load';
   } finally {
     mpLoading = false;
@@ -195,8 +196,7 @@ async function startCamera() {
     await webcamEl.play();
     cameraActive = true;
     lastPersonSeen = performance.now();
-    statusDot.classList.remove('offline');
-    statusLabel.textContent = 'CAMERA ON';
+    statusLabel.textContent = 'Webcam on';
     resizeCanvases();
     // Load MediaPipe in background
     loadMediaPipe();
@@ -211,10 +211,10 @@ async function startCamera() {
     console.warn('[PoseFusion] Camera unavailable:', name);
     setPoseState('');
     cameraPrompt.style.display = 'flex';
-    promptTextEl.textContent = `${reason} Allow camera access in the browser and try again, or choose "WiFi only (simulated)".`;
+    promptTextEl.textContent = `${reason} Allow camera access in the browser and try again, or continue without it.`;
     promptTextEl.classList.add('error');
     startCameraBtn.textContent = 'Try again';
-    statusLabel.textContent = 'NO CAMERA';
+    statusLabel.textContent = 'Webcam off';
   }
 }
 
@@ -235,8 +235,10 @@ async function connectServer(url) {
       try { serverSource = JSON.parse(evt.data).source ?? serverSource; } catch { /* not JSON */ }
     });
   }
-  connectWsBtn.textContent = ok ? 'Socket open' : 'Not reachable';
-  connectWsBtn.classList.toggle('active', ok);
+  connectWsBtn.textContent = ok ? 'Reconnect' : 'Connect';
+  wsStatusEl.textContent = ok
+    ? 'Connected. The WiFi skeleton stays simulated.'
+    : `No answer from ${url}. Check that the server is running and the address is right.`;
 }
 
 function init() {
@@ -245,6 +247,12 @@ function init() {
 
   modeSelect.addEventListener('change', (e) => { mode = e.target.value; updateModeUI(); });
   startCameraBtn.addEventListener('click', startCamera);
+  simulatedOnlyBtn.addEventListener('click', () => {
+    mode = modeSelect.value = 'csi';
+    updateModeUI();
+    modeSelect.focus();
+  });
+  morePanel.addEventListener('toggle', resizeCanvases);
   pauseBtn.addEventListener('click', () => {
     isPaused = !isPaused;
     pauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
@@ -261,6 +269,7 @@ function init() {
   const wsParam = new URLSearchParams(window.location.search).get('ws');
   if (wsParam && /^wss?:\/\//.test(wsParam)) {
     wsUrlInput.value = wsParam;
+    wsUrlInput.closest('details').open = true;
     connectServer(wsParam);
   }
 
@@ -273,11 +282,6 @@ function init() {
 function updateModeUI() {
   const needsVideo = mode !== 'csi';
   cameraPrompt.style.display = (needsVideo && !cameraActive) ? 'flex' : 'none';
-  const labelMap = { dual: 'DUAL', video: 'WEBCAM ONLY', csi: 'WIFI ONLY (SIMULATED)' };
-  const modeLabel = document.getElementById('mode-label');
-  const promptLabel = document.getElementById('prompt-mode-label');
-  if (modeLabel) modeLabel.textContent = labelMap[mode] || mode;
-  if (promptLabel) promptLabel.textContent = labelMap[mode] || mode;
 }
 
 function resizeCanvases() {
@@ -287,6 +291,7 @@ function resizeCanvases() {
     skeletonCanvas.width = rect.width;
     skeletonCanvas.height = rect.height;
   }
+  if (rssiSparkCanvas) rssiSparkCanvas.width = Math.max(200, rssiSparkCanvas.clientWidth);
   csiCanvas.width = Math.max(200, csiCanvas.parentElement.clientWidth);
   csiCanvas.height = 120;
   embeddingCanvas.width = Math.max(200, embeddingCanvas.parentElement.clientWidth);
@@ -394,7 +399,7 @@ function mainLoop(timestamp) {
     // ── Render Skeleton ──
     // The simulated WiFi skeleton is a placeholder: dashed limbs and a label.
     skeletonCtx.setLineDash(placeholderPose ? [6, 5] : []);
-    renderer.drawSkeleton(skeletonCtx, finalKeypoints || [], skeletonCanvas.width, skeletonCanvas.height, {
+    renderer.drawSkeleton(skeletonCtx, withNeck(finalKeypoints), skeletonCanvas.width, skeletonCanvas.height, {
       minConfidence: confidenceThreshold,
       color: placeholderPose ? 'amber' : 'green',
     });
@@ -418,17 +423,13 @@ function mainLoop(timestamp) {
 
     const vc = videoConfidence;
     const cc = csiConfidence;
-    const fc = finalKeypoints ? finalKeypoints.reduce((s, k) => s + k.confidence, 0) / finalKeypoints.length : 0;
     videoBar.style.width = `${vc * 100}%`;
     csiBar.style.width = `${cc * 100}%`;
-    fusedBar.style.width = `${fc * 100}%`;
     videoBarVal.textContent = `${Math.round(vc * 100)}%`;
     csiBarVal.textContent = `${Math.round(cc * 100)}%`;
-    fusedBarVal.textContent = placeholderPose ? 'sim' : `${Math.round(fc * 100)}%`;
 
     latVideoEl.textContent = `${latency.video.toFixed(1)}ms`;
     latCsiEl.textContent = `${latency.csi.toFixed(1)}ms`;
-    latFusionEl.textContent = `${latency.fusion.toFixed(1)}ms`;
     latTotalEl.textContent = `${latency.total.toFixed(1)}ms`;
 
     // RSSI
@@ -443,6 +444,16 @@ function mainLoop(timestamp) {
   }
 }
 
+// RuView's renderer joins head and shoulders through a neck point (index 25)
+// that the 17 COCO joints do not have. Add it, midway between the shoulders.
+const HIDDEN_JOINT = { x: 0, y: 0, confidence: 0, name: '' };
+function withNeck(kps) {
+  if (!kps) return [];
+  const [l, r] = [kps[5], kps[6]];
+  const neck = { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2, confidence: Math.min(l.confidence, r.confidence), name: 'neck' };
+  return [...kps, ...Array(8).fill(HIDDEN_JOINT), neck];
+}
+
 // ── CSI Keypoint Generator (simulated through-wall pose) ──────────────────────
 
 function generateCsiKeypoints(elapsed, presence) {
@@ -451,26 +462,28 @@ function generateCsiKeypoints(elapsed, presence) {
   const walk = Math.sin(elapsed * 1.2) * 0.02;
   const cx = 0.5 + sway;
   const cy = 0.45;
-  const s = 0.25; // scale
+  const s = 0.6; // body height as a share of the canvas height
+  // x is a share of the width, so correct it or wide canvases stretch the body.
+  const a = skeletonCanvas.width > 0 ? skeletonCanvas.height / skeletonCanvas.width : 1;
 
   const kps = [
     { x: cx, y: cy - s * 0.45, confidence: presence * 0.6 },           // nose
-    { x: cx - 0.015, y: cy - s * 0.47, confidence: presence * 0.5 },   // l_eye
-    { x: cx + 0.015, y: cy - s * 0.47, confidence: presence * 0.5 },   // r_eye
-    { x: cx - 0.03, y: cy - s * 0.44, confidence: presence * 0.4 },    // l_ear
-    { x: cx + 0.03, y: cy - s * 0.44, confidence: presence * 0.4 },    // r_ear
-    { x: cx - s * 0.22, y: cy - s * 0.25 + breathe, confidence: presence * 0.7 }, // l_shoulder
-    { x: cx + s * 0.22, y: cy - s * 0.25 + breathe, confidence: presence * 0.7 }, // r_shoulder
-    { x: cx - s * 0.28, y: cy + walk, confidence: presence * 0.55 },    // l_elbow
-    { x: cx + s * 0.28, y: cy + walk, confidence: presence * 0.55 },    // r_elbow
-    { x: cx - s * 0.3, y: cy + s * 0.15 - walk, confidence: presence * 0.45 },  // l_wrist
-    { x: cx + s * 0.3, y: cy + s * 0.15 + walk, confidence: presence * 0.45 },  // r_wrist
-    { x: cx - s * 0.12, y: cy + s * 0.25, confidence: presence * 0.65 },  // l_hip
-    { x: cx + s * 0.12, y: cy + s * 0.25, confidence: presence * 0.65 },  // r_hip
-    { x: cx - s * 0.14 + walk, y: cy + s * 0.5, confidence: presence * 0.55 },  // l_knee
-    { x: cx + s * 0.14 - walk, y: cy + s * 0.5, confidence: presence * 0.55 },  // r_knee
-    { x: cx - s * 0.12 + walk * 1.2, y: cy + s * 0.72, confidence: presence * 0.5 }, // l_ankle
-    { x: cx + s * 0.12 - walk * 1.2, y: cy + s * 0.72, confidence: presence * 0.5 }, // r_ankle
+    { x: cx - s * 0.03 * a, y: cy - s * 0.47, confidence: presence * 0.5 },   // l_eye
+    { x: cx + s * 0.03 * a, y: cy - s * 0.47, confidence: presence * 0.5 },   // r_eye
+    { x: cx - s * 0.06 * a, y: cy - s * 0.44, confidence: presence * 0.4 },    // l_ear
+    { x: cx + s * 0.06 * a, y: cy - s * 0.44, confidence: presence * 0.4 },    // r_ear
+    { x: cx - s * 0.22 * a, y: cy - s * 0.25 + breathe, confidence: presence * 0.7 }, // l_shoulder
+    { x: cx + s * 0.22 * a, y: cy - s * 0.25 + breathe, confidence: presence * 0.7 }, // r_shoulder
+    { x: cx - s * 0.28 * a, y: cy + walk, confidence: presence * 0.55 },    // l_elbow
+    { x: cx + s * 0.28 * a, y: cy + walk, confidence: presence * 0.55 },    // r_elbow
+    { x: cx - s * 0.3 * a, y: cy + s * 0.15 - walk, confidence: presence * 0.45 },  // l_wrist
+    { x: cx + s * 0.3 * a, y: cy + s * 0.15 + walk, confidence: presence * 0.45 },  // r_wrist
+    { x: cx - s * 0.12 * a, y: cy + s * 0.25, confidence: presence * 0.65 },  // l_hip
+    { x: cx + s * 0.12 * a, y: cy + s * 0.25, confidence: presence * 0.65 },  // r_hip
+    { x: cx - s * 0.14 * a + walk, y: cy + s * 0.5, confidence: presence * 0.55 },  // l_knee
+    { x: cx + s * 0.14 * a - walk, y: cy + s * 0.5, confidence: presence * 0.55 },  // r_knee
+    { x: cx - s * 0.12 * a + walk * 1.2, y: cy + s * 0.72, confidence: presence * 0.5 }, // l_ankle
+    { x: cx + s * 0.12 * a - walk * 1.2, y: cy + s * 0.72, confidence: presence * 0.5 }, // r_ankle
   ];
 
   for (let i = 0; i < kps.length; i++) kps[i].name = KEYPOINT_NAMES[i];
@@ -482,7 +495,7 @@ function generateCsiKeypoints(elapsed, presence) {
 function drawPlaceholderLabel(ctx, kps, width, height) {
   const anchor = kps[0];
   if (!anchor) return;
-  const text = 'placeholder · simulated WiFi pose';
+  const text = 'Simulated WiFi pose';
   const x = Math.min(Math.max(anchor.x * width, 120), width - 120);
   const y = Math.max(anchor.y * height - 28, 18);
   ctx.save();
@@ -490,19 +503,19 @@ function drawPlaceholderLabel(ctx, kps, width, height) {
   // The canvas is mirrored with CSS (scaleX(-1)); flip the text back so it reads normally.
   ctx.translate(x, y);
   ctx.scale(-1, 1);
-  ctx.font = '600 12px Inter, system-ui, sans-serif';
+  ctx.font = '600 13px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const w = ctx.measureText(text).width + 14;
   ctx.fillStyle = 'rgba(8, 12, 20, 0.85)';
   ctx.fillRect(-w / 2, -10, w, 20);
-  ctx.fillStyle = '#ffb020';
+  ctx.fillStyle = '#f0b44c';
   ctx.fillText(text, 0, 0);
   ctx.restore();
 }
 
 function updatePoseState(videoKeypoints) {
-  if (mode === 'csi') return setPoseState('WiFi only: the dashed skeleton is simulated, not measured.');
+  if (mode === 'csi') return setPoseState('The dashed skeleton is simulated, not measured.');
   if (!cameraActive) return setPoseState('');
   if (mpLoading) return setPoseState('Loading the MediaPipe pose model…');
   if (mpFailed) return setPoseState('The pose model did not load (offline or blocked CDN). The video still shows, without a skeleton.', true);
@@ -519,11 +532,8 @@ function updateSourceBadges() {
   const state = live ? 'live' : simulatedServer && csiSimulator.isLive ? 'server-sim' : 'sim';
   if (state === _badgeLive) return;
   _badgeLive = state;
-  for (const el of [csiBadgeEl, rssiBadgeEl]) {
-    if (!el) continue;
-    el.textContent = state === 'live' ? 'LIVE' : state === 'server-sim' ? 'SERVER (SIMULATED)' : 'SIMULATED';
-    el.classList.toggle('live', state === 'live');
-  }
+  csiBadgeEl.textContent = state === 'live' ? 'From server' : state === 'server-sim' ? 'Server, simulated' : 'Simulated';
+  csiBadgeEl.className = `source source--${live ? 'live' : 'sim'}`;
 }
 
 // Simple embedding viz from keypoint positions
@@ -549,21 +559,8 @@ function updateEmbeddingViz(ctx, vkps, ckps, fkps) {
 // ── RSSI ──────────────────────────────────────────────────────────────────────
 
 function updateRssi(dbm) {
-  if (!rssiBarEl) return;
   const clamped = Math.max(-100, Math.min(-30, dbm));
-  const pct = ((clamped + 100) / 70) * 100;
-  rssiBarEl.style.width = `${pct}%`;
   rssiValueEl.textContent = `${Math.round(clamped)} dBm`;
-  let quality;
-  if (clamped > -50) quality = 'Excellent';
-  else if (clamped > -60) quality = 'Good';
-  else if (clamped > -70) quality = 'Fair';
-  else if (clamped > -80) quality = 'Weak';
-  else quality = 'Poor';
-  rssiQualityEl.textContent = quality;
-  if (clamped > -60) rssiValueEl.style.color = 'var(--green-glow)';
-  else if (clamped > -75) rssiValueEl.style.color = 'var(--amber)';
-  else rssiValueEl.style.color = 'var(--red-alert)';
   rssiHistory.push(clamped);
   if (rssiHistory.length > RSSI_HISTORY_MAX) rssiHistory.shift();
   drawRssiSparkline();
@@ -575,30 +572,17 @@ function drawRssiSparkline() {
   ctx.clearRect(0, 0, w, h);
   const len = rssiHistory.length;
   const step = w / (RSSI_HISTORY_MAX - 1);
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, 'rgba(0,210,120,0.3)');
-  grad.addColorStop(1, 'rgba(0,210,120,0)');
   ctx.beginPath();
   for (let i = 0; i < len; i++) {
     const x = (RSSI_HISTORY_MAX - len + i) * step;
     const y = h - ((rssiHistory[i] + 100) / 70) * h;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
-  const lastX = (RSSI_HISTORY_MAX - 1) * step;
-  const firstX = (RSSI_HISTORY_MAX - len) * step;
-  ctx.lineTo(lastX, h); ctx.lineTo(firstX, h); ctx.closePath();
-  ctx.fillStyle = grad; ctx.fill();
-  ctx.beginPath();
-  for (let i = 0; i < len; i++) {
-    const x = (RSSI_HISTORY_MAX - len + i) * step;
-    const y = h - ((rssiHistory[i] + 100) / 70) * h;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  }
-  ctx.strokeStyle = '#00d878'; ctx.lineWidth = 1.5; ctx.stroke();
-  const ly = h - ((rssiHistory[len - 1] + 100) / 70) * h;
-  const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300);
-  ctx.beginPath(); ctx.arc(lastX, ly, 2 + pulse, 0, Math.PI * 2);
-  ctx.fillStyle = '#00d878'; ctx.fill();
+  ctx.strokeStyle = _badgeLive === 'live' ? '#66d198' : '#f0b44c';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash(_badgeLive === 'live' ? [] : [5, 3]);
+  ctx.stroke();
+  ctx.setLineDash([]);
 }
 
 // Boot

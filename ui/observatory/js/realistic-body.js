@@ -35,10 +35,10 @@ export const DP_COLORS = {
 };
 
 // Skin tone (subsurface approximation)
-const SKIN_COLOR   = 0xd4956a;
-const SKIN_EMISSIVE= 0x3a1a08;
-const CLOTH_COLOR  = 0x3a527a;
-const CLOTH_EMISSIVE=0x101828;
+const SKIN_COLOR   = 0xe4e2dd;
+const SKIN_EMISSIVE= 0x000000;
+const CLOTH_COLOR  = 0x8b979f;
+const CLOTH_EMISSIVE=0x000000;
 
 function makeMat(mode, dpColor) {
   if (mode === 'densepose') {
