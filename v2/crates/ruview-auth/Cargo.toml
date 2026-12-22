@@ -6,10 +6,11 @@ description = "Cognitum OAuth access-token verification for RuView (ADR-271)"
 publish = false
 
 [dependencies]
-# Same major as the service that ISSUES these tokens
-# (cognitum-one/dashboard `services/identity`, workspace `jsonwebtoken = "9"`).
+# 10.3 or newer: earlier versions have a type-confusion advisory. The tokens are
+# standard JWTs, so this need not match the major used by the service that issues
+# them. `aws_lc_rs` instead of `rust_crypto`, which would pull in the `rsa` crate.
 # Signature math is delegated to this crate; nothing here hand-rolls crypto.
-jsonwebtoken = "9"
+jsonwebtoken = { version = "10.3", features = ["aws_lc_rs"] }
 
 # `ureq`, not `reqwest`: `wifi-densepose-sensing-server` — the first consumer —
 # deliberately chose ureq as "the smallest" HTTP client (see its Cargo.toml).
@@ -49,7 +50,7 @@ login = ["pkce", "dep:reqwest", "dep:tokio", "dep:url"]
 [dev-dependencies]
 # Test-only: sign real ES256 tokens so the negative matrix exercises the same
 # code path production does, rather than asserting against hand-built strings.
-jsonwebtoken = "9"
+jsonwebtoken = { version = "10.3", features = ["aws_lc_rs"] }
 serde_json = { workspace = true }
 
 # Keypairs are GENERATED AT TEST RUNTIME, never committed. A checked-in
