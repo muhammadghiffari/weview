@@ -14,9 +14,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-shell = "2"
-tauri-plugin-dialog = "2"
+# 2.13 is the first release on gtk 0.19 / glib 0.22; glib before 0.20 has
+# GHSA-wrw7-89jp-8q8g. The dialog plugin must match (one gtk-sys per binary).
+tauri = { version = "2.13", features = [] }
+tauri-plugin-shell = "2.6"
+tauri-plugin-dialog = "2.9"
 
 serde = { workspace = true }
 serde_json = { workspace = true }
