@@ -38,6 +38,16 @@ jobs:
       - run: cargo test -p wifi-densepose-sensing-server --no-default-features
         working-directory: v2
 
+  eval-tool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      # Standard library only, so the runner's Python is enough.
+      - run: python3 -m unittest discover -s scripts/tests -p "test_eval_person_count.py" -v
+        env:
+          PYTHONPATH: scripts
+
   dashboard:
     runs-on: ubuntu-latest
     timeout-minutes: 15
