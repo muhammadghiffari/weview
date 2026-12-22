@@ -7259,8 +7259,10 @@ mod camera_hint_tests {
             r#"{"person_count": "2", "confidence": 0.9}"#,
         ] {
             let resp = hint_app(state.clone()).oneshot(post_hint(body)).await.unwrap();
-            assert!(resp.status().is_client_error(), "{body} -> {}", resp.status());
+            assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         }
+        let resp = hint_app(state.clone()).oneshot(post_hint("{not json")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
         let not_json = Request::builder()
             .method("POST")
             .uri("/api/v1/camera-hint")
