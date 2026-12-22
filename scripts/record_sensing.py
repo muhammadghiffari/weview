@@ -143,6 +143,7 @@ def record(
     next_at = start
     while duration is None or clock() - start < duration:
         row = poll_once(fetch, clock, max_age_s)
+        row["interval"] = interval  # lets the evaluator count expected rows exactly
         out.write(json.dumps(row, sort_keys=True) + "\n")
         out.flush()
         written += 1

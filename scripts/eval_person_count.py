@@ -114,7 +114,16 @@ def parse_recording(lines: Iterable[str]) -> List[dict]:
 
 
 def poll_interval(rows: List[dict]) -> Optional[float]:
-    """Median spacing between rows, or None with fewer than two distinct times."""
+    """The poll interval the recorder wrote, else the median spacing between rows.
+
+    The recorded value is preferred: when slow requests dominate, the median
+    spacing grows and would make missing data look smaller than it is.
+    """
+    recorded = [r["interval"] for r in rows
+                if isinstance(r.get("interval"), (int, float)) and not isinstance(r["interval"], bool)
+                and r["interval"] > 0]
+    if recorded:
+        return min(recorded)
     gaps = [b["t"] - a["t"] for a, b in zip(rows, rows[1:]) if b["t"] > a["t"]]
     return statistics.median(gaps) if gaps else None
 
@@ -132,7 +141,7 @@ def evaluate(rows: List[dict], labels: List[Label], margin: float = 0.0,
     """Compute the report as a JSON-serialisable dict.
 
     ``interval`` is the poll interval used to count expected rows; by default
-    it is the median spacing of the recording.
+    it is the interval the recorder wrote, else the median spacing of the rows.
     """
     if margin < 0:
         raise InputError("margin must be >= 0")
@@ -153,6 +162,7 @@ def evaluate(rows: List[dict], labels: List[Label], margin: float = 0.0,
             unknown_source_rows += 1
 
     expected_total = 0.0
+    covered_total = 0.0  # scored rows, capped per interval so surplus cannot hide gaps
     labelled_total = 0
     for label in labels:
         lo, hi = label.start + margin, label.end
@@ -160,6 +170,7 @@ def evaluate(rows: List[dict], labels: List[Label], margin: float = 0.0,
         scored = [r for r in inside if r["status"] == "ok"]
         expected = max(hi - lo, 0.0) / interval
         expected_total += expected
+        covered_total += min(len(scored), expected)
         labelled_total += len(inside)
         for r in scored:
             pairs.append((label.count, r["count"], bool(r.get("presence", r["count"] > 0))))
@@ -170,6 +181,7 @@ def evaluate(rows: List[dict], labels: List[Label], margin: float = 0.0,
         })
 
     low = [iv for iv in intervals if iv["coverage"] is not None and iv["coverage"] < min_coverage]
+    short = [iv for iv in intervals if iv["coverage"] is None]
     simulated = sorted(s for s in sources if "sim" in s.lower())
     report: dict = {
         "rows_total": len(rows),
@@ -177,10 +189,11 @@ def evaluate(rows: List[dict], labels: List[Label], margin: float = 0.0,
         "rows_not_ok": labelled_total - len(pairs),
         "rows_scored": len(pairs),
         "rows_expected": round(expected_total, 1),
-        "missing_rate": round(max(0.0, 1 - len(pairs) / expected_total), 4) if expected_total else None,
+        "missing_rate": round(1 - covered_total / expected_total, 4) if expected_total else None,
         "poll_interval_s": round(interval, 3),
         "label_intervals": len(labels),
         "low_coverage_intervals": len(low),
+        "short_intervals": len(short),
         "min_coverage": min_coverage,
         "duration_s": round(rows[-1]["t"] - t0, 3),
         "margin_s": margin,
@@ -241,7 +254,10 @@ def format_report(report: dict) -> str:
         lines.append(f"WARNING: {report['ok_rows_without_source']} scored rows have no source; "
                      "their provenance is unknown.")
     for iv in report["intervals"]:
-        if iv["coverage"] is not None and iv["coverage"] < report["min_coverage"]:
+        if iv["coverage"] is None:
+            lines.append(f"WARNING: interval {iv['start_s']}-{iv['end_s']} s is not longer than "
+                         f"the {report['margin_s']} s margin; it is not scored")
+        elif iv["coverage"] < report["min_coverage"]:
             lines.append(f"WARNING: interval {iv['start_s']}-{iv['end_s']} s has "
                          f"{_pct(iv['coverage'])} coverage ({iv['scored']} of about "
                          f"{iv['expected_rows']} rows)")

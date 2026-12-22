@@ -107,6 +107,7 @@ class RecordLoopTest(unittest.TestCase):
         self.assertEqual([r["status"] for r in rows], ["ok", "error", "error", "stale"])
         self.assertEqual([r["t"] for r in rows], [100.0, 100.5, 101.0, 101.5])
         self.assertEqual([rows[1]["error"], rows[2]["error"]], ["URLError", "IncompleteRead"])
+        self.assertTrue(all(r["interval"] == 0.5 for r in rows))
 
     def test_main_refuses_to_append_to_an_existing_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -270,6 +271,27 @@ class EvaluateTest(unittest.TestCase):
         report = ev.evaluate(rows, ev.parse_labels(["start_s,end_s,count", "0,10,0"]))
         self.assertEqual(report["rows_scored"], 5)
         self.assertEqual(report["missing_rate"], 0.5)
+
+    def test_recorded_interval_beats_the_median_when_requests_time_out(self):
+        # 60 s of 2 s timeouts, then 10 s of good rows, polled every 0.5 s.
+        rows = [{"t": float(t), "status": "error", "interval": 0.5} for t in range(0, 60, 2)]
+        rows += [dict(ok(60 + i * 0.5, 0), interval=0.5) for i in range(20)]
+        labels = ev.parse_labels(["start_s,end_s,count", "0,100,0"])
+        report = ev.evaluate(rows, labels)
+        self.assertEqual(report["poll_interval_s"], 0.5)
+        self.assertEqual(report["missing_rate"], 0.9)  # 20 of 200 expected rows
+
+    def test_surplus_rows_in_one_interval_do_not_hide_gaps_in_another(self):
+        labels = ev.parse_labels(["start_s,end_s,count", "0,10,0", "20,30,0"])
+        rows = [ok(i * 0.5, 0) for i in range(20)] + [ok(20.0, 0)]  # 2x rows, then almost none
+        report = ev.evaluate(rows, labels, interval=1)
+        self.assertEqual(report["missing_rate"], 0.45)  # (10 + 1) of 20 covered
+
+    def test_interval_shorter_than_margin_is_reported(self):
+        labels = ev.parse_labels(["start_s,end_s,count", "0,10,0", "20,21,1"])
+        report = ev.evaluate([ok(t, 0) for t in range(0, 22)], labels, margin=2)
+        self.assertEqual(report["short_intervals"], 1)
+        self.assertIn("not longer than the 2 s margin", ev.format_report(report))
 
     def test_interval_boundaries_and_margin(self):
         labels = ev.parse_labels(["start_s,end_s,count", "0,10,0", "10,20,1"])
