@@ -47,6 +47,9 @@ jobs:
       - run: python3 -m unittest discover -s scripts/tests -p "test_eval_person_count.py" -v
         env:
           PYTHONPATH: scripts
+      - run: python3 -m unittest discover -s scripts/tests -p "test_csi_stream_tools.py" -v
+        env:
+          PYTHONPATH: scripts
 
   dashboard:
     runs-on: ubuntu-latest
