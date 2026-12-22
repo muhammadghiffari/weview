@@ -7,6 +7,7 @@ paths, they are not measurements. Run with:
 """
 
 import contextlib
+import http.client
 import http.server
 import io
 import json
@@ -21,43 +22,72 @@ import record_sensing as rec
 
 
 def ok(t, count, source="esp32"):
-    return {"t": t, "status": "ok", "source": source, "tick": int(t * 2), "presence": count > 0,
-            "count": count}
+    row = {"t": t, "status": "ok", "tick": int(t * 2), "presence": count > 0, "count": count}
+    if source:
+        row["source"] = source
+    return row
 
 
 LABELS = ["start_s,end_s,count,note", "0,10,0,empty", "20,30,1,one person", "40,50,2,two people"]
 
 
+def frame(**extra):
+    payload = {"source": "esp32", "tick": 7, "age_ms": 120.0, "classification": {"presence": True}}
+    payload.update(extra)
+    return payload
+
+
 class RowFromPayloadTest(unittest.TestCase):
     def test_frame_with_estimated_persons(self):
-        payload = {"source": "esp32", "tick": 7, "classification": {"presence": True},
-                   "estimated_persons": 2}
-        self.assertEqual(rec.row_from_payload(payload, 1.0),
-                         {"t": 1.0, "status": "ok", "source": "esp32", "tick": 7,
+        self.assertEqual(rec.row_from_payload(frame(estimated_persons=2), 1.0),
+                         {"t": 1.0, "status": "ok", "source": "esp32", "tick": 7, "age_ms": 120.0,
                           "presence": True, "count": 2})
 
-    def test_missing_estimated_persons_means_zero(self):
+    def test_absent_count_without_presence_means_zero(self):
         # The server leaves estimated_persons out when the count is 0.
-        row = rec.row_from_payload({"source": "esp32", "classification": {"presence": False}}, 1.0)
+        row = rec.row_from_payload(frame(classification={"presence": False}), 1.0)
         self.assertEqual((row["status"], row["count"], row["presence"]), ("ok", 0, False))
+
+    def test_presence_without_a_count_is_not_scored_as_zero(self):
+        # e.g. a MediaTek heuristic frame: present, but no count estimated.
+        payload = frame(source="mediatek", classifier="mediatek-heuristic", estimated_persons=None)
+        row = rec.row_from_payload(payload, 1.0)
+        self.assertEqual(row["status"], "no_count")
+        self.assertNotIn("count", row)
+        self.assertEqual(rec.row_from_payload(frame(), 1.0)["status"], "no_count")
+
+    def test_invalid_counts_become_error_rows(self):
+        for bad in (-1, 1.5, "2", True):
+            with self.subTest(bad):
+                row = rec.row_from_payload(frame(estimated_persons=bad), 1.0)
+                self.assertEqual(row["status"], "error")
+                self.assertNotIn("count", row)
 
     def test_stale_no_data_and_garbage(self):
         self.assertEqual(rec.row_from_payload({"status": "stale", "source": "esp32"}, 1.0)["status"],
                          "stale")
         self.assertEqual(rec.row_from_payload({"status": "no data yet"}, 1.0)["status"], "no_data")
         self.assertEqual(rec.row_from_payload([1, 2], 1.0)["status"], "error")
+        self.assertEqual(rec.row_from_payload(frame(classification="present"), 1.0)["status"], "error")
 
-    def test_negative_or_non_integer_count_is_zero(self):
-        for bad in (-1, 1.5, "2", None):
-            row = rec.row_from_payload({"classification": {}, "estimated_persons": bad}, 1.0)
-            self.assertEqual(row["count"], 0, bad)
+    def test_old_frames_are_stale(self):
+        row = rec.row_from_payload(frame(age_ms=2500.0, estimated_persons=1), 1.0)
+        self.assertEqual((row["status"], row["age_ms"]), ("stale", 2500.0))
+        row = rec.row_from_payload(frame(age_ms=2500.0, estimated_persons=1), 1.0, max_age_s=5)
+        self.assertEqual(row["status"], "ok")
+
+    def test_network_name_is_not_recorded(self):
+        row = rec.row_from_payload(frame(source="wifi:HomeNetwork", estimated_persons=1), 1.0)
+        self.assertEqual(row["source"], "wifi")
+        self.assertNotIn("HomeNetwork", json.dumps(row))
 
 
 class RecordLoopTest(unittest.TestCase):
     def test_records_until_duration_and_turns_failures_into_rows(self):
         clock = [100.0]
-        calls = iter([{"classification": {"presence": True}, "estimated_persons": 1},
+        calls = iter([frame(estimated_persons=1),
                       urllib.error.URLError("refused"),
+                      http.client.IncompleteRead(b""),
                       {"status": "stale"}])
 
         def fetch():
@@ -70,25 +100,39 @@ class RecordLoopTest(unittest.TestCase):
             clock[0] += seconds
 
         out = io.StringIO()
-        written = rec.record(out, fetch, interval=0.5, duration=1.5,
+        written = rec.record(out, fetch, interval=0.5, duration=2.0,
                              clock=lambda: clock[0], sleep=sleep)
         rows = [json.loads(line) for line in out.getvalue().splitlines()]
-        self.assertEqual(written, 3)
-        self.assertEqual([r["status"] for r in rows], ["ok", "error", "stale"])
-        self.assertEqual([r["t"] for r in rows], [100.0, 100.5, 101.0])
-        self.assertEqual(rows[1]["error"], "URLError")
+        self.assertEqual(written, 4)
+        self.assertEqual([r["status"] for r in rows], ["ok", "error", "error", "stale"])
+        self.assertEqual([r["t"] for r in rows], [100.0, 100.5, 101.0, 101.5])
+        self.assertEqual([rows[1]["error"], rows[2]["error"]], ["URLError", "IncompleteRead"])
+
+    def test_main_refuses_to_append_to_an_existing_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "run.jsonl")
+            with open(path, "w") as fh:
+                fh.write("old session\n")
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(rec.main(["--out", path, "--duration", "1"]), 2)
+            with open(path) as fh:
+                self.assertEqual(fh.read(), "old session\n")
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
-    seen_auth = []
+    seen = []
 
     def do_GET(self):
-        _Handler.seen_auth.append(self.headers.get("Authorization"))
+        _Handler.seen.append((self.path, self.headers.get("Authorization")))
+        if self.path == "/redirect" + rec.LATEST_PATH:
+            self.send_response(302)
+            self.send_header("Location", "/elsewhere")
+            self.end_headers()
+            return
         if self.path != rec.LATEST_PATH:
             self.send_error(404)
             return
-        body = json.dumps({"source": "esp32", "tick": 3, "classification": {"presence": True},
-                           "estimated_persons": 1}).encode()
+        body = json.dumps(frame(estimated_persons=1)).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -104,7 +148,7 @@ class FetchLatestTest(unittest.TestCase):
         self.server = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_port}"
-        _Handler.seen_auth.clear()
+        _Handler.seen.clear()
 
     def tearDown(self):
         self.server.shutdown()
@@ -113,17 +157,26 @@ class FetchLatestTest(unittest.TestCase):
     def test_fetch_sends_bearer_token_only_when_given(self):
         self.assertEqual(rec.fetch_latest(self.url + "/", "secret-for-test")["estimated_persons"], 1)
         rec.fetch_latest(self.url, None)
-        self.assertEqual(_Handler.seen_auth, ["Bearer secret-for-test", None])
+        self.assertEqual([auth for _, auth in _Handler.seen], ["Bearer secret-for-test", None])
 
     def test_http_error_becomes_an_error_row(self):
         row = rec.poll_once(lambda: rec.fetch_latest(self.url + "/missing", None), lambda: 5.0)
         self.assertEqual(row, {"t": 5.0, "status": "error", "error": "HTTP 404"})
+
+    def test_redirects_are_not_followed_with_the_token(self):
+        row = rec.poll_once(lambda: rec.fetch_latest(self.url + "/redirect", "secret-for-test"),
+                            lambda: 5.0)
+        self.assertEqual(row["error"], "HTTP 302")
+        self.assertEqual([path for path, _ in _Handler.seen], ["/redirect" + rec.LATEST_PATH])
 
 
 class ParseLabelsTest(unittest.TestCase):
     def test_parses_sorts_and_skips_comments(self):
         labels = ev.parse_labels(["# a comment", "start_s,end_s,count", "20,30,1", "0,10,0", ""])
         self.assertEqual(labels, [ev.Label(0, 10, 0), ev.Label(20, 30, 1)])
+
+    def test_adjacent_intervals_are_allowed(self):
+        self.assertEqual(len(ev.parse_labels(["start_s,end_s,count", "0,10,0", "10,20,1"])), 2)
 
     def test_rejects_bad_files(self):
         bad = {
@@ -145,7 +198,8 @@ class ParseLabelsTest(unittest.TestCase):
 class ParseRecordingTest(unittest.TestCase):
     def test_rejects_rows_without_time_status_or_count(self):
         for line in ['{"status": "ok", "count": 1}', '{"t": 1}', '{"t": 1, "status": "ok"}',
-                     '{"t": 1, "status": "ok", "count": -1}', "not json"]:
+                     '{"t": 1, "status": "ok", "count": -1}', '{"t": 1, "status": "ok", "count": true}',
+                     '{"t": true, "status": "ok", "count": 1}', "not json"]:
             with self.subTest(line), self.assertRaises(ev.InputError):
                 ev.parse_recording([line])
         with self.assertRaises(ev.InputError):
@@ -156,14 +210,19 @@ class ParseRecordingTest(unittest.TestCase):
         self.assertEqual([r["t"] for r in rows], [1, 5])
 
 
+def full_run():
+    return [ok(t, 0) for t in range(0, 10)] + [ok(t, 1) for t in range(20, 30)] + \
+           [ok(t, 2) for t in range(40, 50)]
+
+
 class EvaluateTest(unittest.TestCase):
     def test_perfect_run(self):
-        rows = [ok(t, 0) for t in range(0, 10)] + [ok(t, 1) for t in range(20, 30)] + \
-               [ok(t, 2) for t in range(40, 50)]
-        report = ev.evaluate(rows, ev.parse_labels(LABELS))
-        self.assertEqual(report["rows_scored"], 30)
+        report = ev.evaluate(full_run(), ev.parse_labels(LABELS))
+        self.assertEqual(report["poll_interval_s"], 1)
+        self.assertEqual((report["rows_scored"], report["rows_expected"]), (30, 30))
         self.assertEqual((report["exact_accuracy"], report["presence_accuracy"], report["mae"]),
                          (1.0, 1.0, 0.0))
+        self.assertEqual((report["missing_rate"], report["low_coverage_intervals"]), (0.0, 0))
         self.assertFalse(report["simulated_source"])
 
     def test_errors_confusion_and_unlabelled_rows(self):
@@ -171,9 +230,8 @@ class EvaluateTest(unittest.TestCase):
                 ok(15, 3),                     # in a gap: not scored
                 ok(20, 1), ok(21, 2),          # label 1: one right, one over by 1
                 ok(40, 4)]                     # label 2: over by 2, lands in the 3+ column
-        report = ev.evaluate(rows, ev.parse_labels(LABELS))
-        self.assertEqual(report["rows_labelled"], 5)
-        self.assertEqual(report["rows_scored"], 5)
+        report = ev.evaluate(rows, ev.parse_labels(LABELS), interval=1)
+        self.assertEqual((report["rows_labelled"], report["rows_scored"]), (5, 5))
         self.assertEqual(report["exact_accuracy"], 0.4)
         self.assertEqual(report["presence_accuracy"], 0.8)
         self.assertEqual(report["mae"], 0.8)
@@ -182,38 +240,84 @@ class EvaluateTest(unittest.TestCase):
                                                "2": {"3+": 1}})
         self.assertEqual(report["per_count"]["1"], {"rows": 2, "exact_accuracy": 0.5, "mae": 0.5})
 
-    def test_missing_rows_are_counted_not_scored(self):
-        rows = [ok(0, 0), {"t": 1, "status": "stale"}, {"t": 2, "status": "error"}, ok(3, 0)]
+    def test_rows_without_a_count_are_missing_not_scored(self):
+        rows = full_run()
+        rows[0] = {"t": 0, "status": "stale", "source": "esp32"}
+        rows[1] = {"t": 1, "status": "no_count", "source": "mediatek", "presence": True}
         report = ev.evaluate(rows, ev.parse_labels(LABELS))
-        self.assertEqual((report["rows_labelled"], report["rows_missing"], report["rows_scored"]),
-                         (4, 2, 2))
+        self.assertEqual((report["rows_labelled"], report["rows_not_ok"], report["rows_scored"]),
+                         (30, 2, 28))
+        self.assertEqual(report["missing_rate"], round(2 / 30, 4))
+
+    def test_an_interval_without_rows_counts_as_missing(self):
+        rows = [ok(t, 0) for t in range(0, 10)]  # nothing recorded for the later labels
+        report = ev.evaluate(rows, ev.parse_labels(LABELS))
+        self.assertEqual(report["exact_accuracy"], 1.0)
+        self.assertEqual(report["missing_rate"], round(1 - 10 / 30, 4))
+        self.assertEqual(report["low_coverage_intervals"], 2)
+        self.assertEqual([iv["coverage"] for iv in report["intervals"]], [1.0, 0.0, 0.0])
+        self.assertIn("WARNING: interval 20.0-30.0 s has 0.0% coverage", ev.format_report(report))
+
+    def test_label_beyond_the_recording_is_flagged(self):
+        labels = ev.parse_labels(["start_s,end_s,count", "0,10,0", "10,100,1"])
+        report = ev.evaluate([ok(t, 0) for t in range(0, 10)] + [ok(t, 1) for t in range(10, 20)],
+                             labels)
+        self.assertEqual(report["intervals"][1]["coverage"], round(10 / 90, 4))
+        self.assertEqual(report["low_coverage_intervals"], 1)
+
+    def test_a_timeout_gap_is_measured_by_time(self):
+        rows = [ok(t, 0) for t in (0, 1, 2, 8, 9)]  # 5 s gap after a slow request
+        report = ev.evaluate(rows, ev.parse_labels(["start_s,end_s,count", "0,10,0"]))
+        self.assertEqual(report["rows_scored"], 5)
         self.assertEqual(report["missing_rate"], 0.5)
 
-    def test_margin_skips_the_start_of_each_interval(self):
-        rows = [ok(t, 1) for t in range(0, 10)]  # wrong for the first label
-        report = ev.evaluate(rows, ev.parse_labels(LABELS), margin=8)
-        self.assertEqual(report["rows_scored"], 2)
+    def test_interval_boundaries_and_margin(self):
+        labels = ev.parse_labels(["start_s,end_s,count", "0,10,0", "10,20,1"])
+        rows = [ok(0, 0), ok(2, 0), ok(9.99, 0), ok(10, 1), ok(12, 1), ok(20, 5)]
+        report = ev.evaluate(rows, labels, margin=2, interval=1)
+        # 0 and 10 fall inside the margin, 20 is past the end (intervals are [start+margin, end)).
+        self.assertEqual(report["rows_scored"], 3)  # 2, 9.99 and 12
+        self.assertEqual(report["exact_accuracy"], 1.0)
         with self.assertRaises(ev.InputError):
-            ev.evaluate(rows, ev.parse_labels(LABELS), margin=-1)
+            ev.evaluate(rows, labels, margin=-1)
 
     def test_times_are_relative_to_the_first_row(self):
         rows = [ok(1_700_000_000 + t, 0) for t in range(0, 10)]
         self.assertEqual(ev.evaluate(rows, ev.parse_labels(LABELS))["rows_scored"], 10)
 
-    def test_simulated_source_is_flagged_in_report_and_text(self):
-        report = ev.evaluate([ok(0, 0, source="simulated")], ev.parse_labels(LABELS))
-        self.assertTrue(report["simulated_source"])
-        self.assertIn("not a hardware measurement", ev.format_report(report))
+    def test_presence_accuracy_uses_the_recorded_presence(self):
+        rows = [dict(ok(t, 0), presence=True) for t in range(0, 10)]
+        report = ev.evaluate(rows, ev.parse_labels(LABELS))
+        self.assertEqual((report["exact_accuracy"], report["presence_accuracy"]), (1.0, 0.0))
+
+    def test_simulated_source_is_flagged_even_on_unscored_rows(self):
+        for extra in ({"t": 15, "status": "ok", "count": 0, "source": "simulated"},
+                      {"t": 5, "status": "stale", "source": "mediatek:simulated"}):
+            with self.subTest(extra):
+                report = ev.evaluate(full_run() + [extra], ev.parse_labels(LABELS))
+                self.assertTrue(report["simulated_source"])
+                self.assertIn("not a hardware measurement", ev.format_report(report))
+
+    def test_rows_without_a_source_are_flagged(self):
+        report = ev.evaluate([ok(t, 0, source=None) for t in range(0, 10)], ev.parse_labels(LABELS))
+        self.assertEqual(report["ok_rows_without_source"], 10)
+        self.assertIn("provenance is unknown", ev.format_report(report))
 
     def test_nothing_to_score(self):
-        report = ev.evaluate([{"t": 0, "status": "stale"}], ev.parse_labels(LABELS))
+        rows = [{"t": 0, "status": "stale"}, {"t": 1, "status": "stale"}]
+        report = ev.evaluate(rows, ev.parse_labels(LABELS))
         self.assertIsNone(report["exact_accuracy"])
         self.assertIn("nothing to score", ev.format_report(report))
 
+    def test_single_row_needs_an_explicit_interval(self):
+        with self.assertRaises(ev.InputError):
+            ev.evaluate([ok(0, 0)], ev.parse_labels(LABELS))
+        self.assertEqual(ev.evaluate([ok(0, 0)], ev.parse_labels(LABELS), interval=1)["rows_scored"], 1)
+
     def test_text_report_has_confusion_table(self):
-        report = ev.evaluate([ok(0, 0), ok(20, 2)], ev.parse_labels(LABELS))
+        report = ev.evaluate(full_run(), ev.parse_labels(LABELS))
         text = ev.format_report(report)
-        self.assertIn("exact count accuracy: 50.0%", text)
+        self.assertIn("exact count accuracy: 100.0%", text)
         self.assertIn("label      0      1      2     3+", text)
 
 
@@ -223,7 +327,7 @@ class MainTest(unittest.TestCase):
             recording = os.path.join(tmp, "run.jsonl")
             labels = os.path.join(tmp, "labels.csv")
             with open(recording, "w") as fh:
-                fh.write(json.dumps(ok(0, 0)) + "\n" + json.dumps(ok(1, 0)) + "\n")
+                fh.write("".join(json.dumps(r) + "\n" for r in full_run()))
             with open(labels, "w") as fh:
                 fh.write("\n".join(LABELS) + "\n")
             stdout = io.StringIO()
