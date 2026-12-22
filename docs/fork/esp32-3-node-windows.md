@@ -5,6 +5,9 @@
 > `ac57340`, December 2026), because the boards have since been split up and
 > only one node is available now. The steps below were updated for the current
 > base (loopback-only UDP, new calibration API) but are unverified on hardware.
+> For the one board available now, see the
+> [single-node guide](single-node-measurement.md), which also covers recording
+> and scoring a labelled session.
 
 Campus and venue WiFi often isolates clients, and WSL2 does not receive UDP sent
 to the Windows hotspot address. This setup works around both.
