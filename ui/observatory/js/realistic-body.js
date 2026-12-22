@@ -40,7 +40,15 @@ const SKIN_EMISSIVE= 0x000000;
 const CLOTH_COLOR  = 0x8b979f;
 const CLOTH_EMISSIVE=0x000000;
 
-function makeMat(mode, dpColor) {
+function makeMat(mode, dpColor, tint) {
+  if (mode === 'hologram') {
+    // Glass body in the person's colour; the skeleton inside carries the shape.
+    return new THREE.MeshStandardMaterial({
+      color: tint, emissive: tint, emissiveIntensity: 0.35,
+      transparent: true, opacity: 0.2, depthWrite: false,
+      roughness: 0.4, metalness: 0.0,
+    });
+  }
   if (mode === 'densepose') {
     return new THREE.MeshStandardMaterial({
       color: dpColor, emissive: dpColor,
@@ -90,7 +98,8 @@ function taperedCylinder(p0, p1, r0, r1, segs=8) {
 }
 
 export class RealisticBody {
-  constructor(scene, mode = 'realistic') {
+  constructor(scene, mode = 'realistic', tint = 0x4dd9f2) {
+    this._tint  = tint;
     this._scene = scene;
     this._mode  = mode;
     this._group = new THREE.Group();
@@ -114,7 +123,7 @@ export class RealisticBody {
 
     // Pre-allocated scratch math objects (avoid per-frame allocations)
     this._up = new THREE.Vector3(0, 1, 0);
-    this._vecs = Array.from({ length: 17 }, () => new THREE.Vector3());
+    this._vecs = Array.from({ length: 18 }, () => new THREE.Vector3()) /* 17 keypoints + neck */;
     this._tmpDir = new THREE.Vector3();
     this._tmpMid = new THREE.Vector3();
     this._tmpShoulderMid = new THREE.Vector3();
@@ -144,11 +153,11 @@ export class RealisticBody {
     // Neck (kp 0 → midpoint shoulders)
     this._neck = this._addCylSeg('neck', 0.04, 0.04, 0.15, DP_COLORS.neck);
     // Upper torso (shoulders bar kp 5-6 + spine to hip midpoint)
-    this._upperTorso = this._addBoxSeg('torso_front', 0.44, 0.28, 0.18, DP_COLORS.torso_front);
+    this._upperTorso = this._addTorsoSeg('torso_front', 0.22, 0.17, 0.28, DP_COLORS.torso_front);
     // Lower torso
-    this._lowerTorso = this._addBoxSeg('torso_back', 0.36, 0.24, 0.16, DP_COLORS.torso_back);
+    this._lowerTorso = this._addTorsoSeg('torso_back', 0.17, 0.16, 0.24, DP_COLORS.torso_back);
     // Pelvis
-    this._pelvis = this._addBoxSeg('pelvis', 0.32, 0.16, 0.16, DP_COLORS.pelvis);
+    this._pelvis = this._addTorsoSeg('pelvis', 0.16, 0.13, 0.16, DP_COLORS.pelvis);
 
     // Arms
     this._ua_l = this._addCylSeg('upper_arm_l', 0.055, 0.044, 0.3, DP_COLORS.upper_arm_l);
@@ -184,7 +193,7 @@ export class RealisticBody {
   }
 
   _addSeg(name, geo, dpColor) {
-    const mat  = makeMat(this._mode, dpColor);
+    const mat  = makeMat(this._mode, dpColor, this._tint);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -200,6 +209,13 @@ export class RealisticBody {
     return mesh;
   }
 
+  // Oval, tapered: reads as a chest or hips instead of a box.
+  _addTorsoSeg(name, rTop, rBot, h, dpColor) {
+    const geo = new THREE.CylinderGeometry(rTop, rBot, h, 24, 1);
+    geo.scale(1, 1, 0.5);
+    return this._addSeg(name, geo, dpColor);
+  }
+
   _addBoxSeg(name, w, h, d, dpColor) {
     const geo = new THREE.BoxGeometry(w, h, d, 2, 2, 1);
     return this._addSeg(name, geo, dpColor);
@@ -207,21 +223,20 @@ export class RealisticBody {
 
   _buildSkeletonOverlay() {
     const PAIRS = [
-      [0,1],[0,2],[1,3],[2,4],
+      [0,17], // nose to neck; eyes and ears only add clutter
       [5,6],[5,7],[7,9],[6,8],[8,10],
       [5,11],[6,12],[11,12],
       [11,13],[13,15],[12,14],[14,16],
     ];
     const boneMat = new THREE.MeshBasicMaterial({
-      color: 0x00d878, transparent: true,
+      color: this._tint, transparent: true,
       opacity: this._skeletonOpacity,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this._boneMat = boneMat;
     this._boneLines = [];
     for (const [a, b] of PAIRS) {
-      const geo = new THREE.CylinderGeometry(0.012, 0.012, 1, 6, 1);
+      const geo = new THREE.CylinderGeometry(0.014, 0.014, 1, 6, 1);
       geo.translate(0, 0.5, 0);
       geo.rotateX(Math.PI / 2);
       const m = new THREE.Mesh(geo, boneMat);
@@ -232,15 +247,15 @@ export class RealisticBody {
     // Joint spheres
     this._jointMeshes = [];
     const jointMat = new THREE.MeshBasicMaterial({
-      color: 0xff4060, transparent: true,
+      color: 0xf3f6fc, transparent: true,
       opacity: this._skeletonOpacity,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this._jointMat = jointMat;
     for (let i = 0; i < 17; i++) {
-      const geo = new THREE.SphereGeometry(0.022, 8, 8);
+      const geo = new THREE.SphereGeometry(i === 0 ? 0.045 : 0.022, 12, 10);
       const m   = new THREE.Mesh(geo, jointMat);
+      m.visible = i === 0 || i > 4;
       this._skeletonGroup.add(m);
       this._jointMeshes.push(m);
     }
@@ -253,7 +268,7 @@ export class RealisticBody {
     // Rebuild materials
     for (const seg of this._segments) {
       seg.mesh.material.dispose();
-      seg.mesh.material = makeMat(mode, seg.dpColor);
+      seg.mesh.material = makeMat(mode, seg.dpColor, this._tint);
       seg.mat = seg.mesh.material;
     }
     const skelOpacity = (mode === 'xray') ? 0.9 : (mode === 'hybrid') ? 0.5 : 0.0;
@@ -270,6 +285,17 @@ export class RealisticBody {
       }
     }
   }
+
+  /** Show or hide the body around the skeleton. */
+  setBodyVisible(visible) {
+    for (const seg of this._segments) seg.mesh.visible = visible;
+  }
+
+  /** Where the body is drawn on the floor; it trails its target a little. */
+  get floor() { return this._shadowMesh.position; }
+
+  /** World height of the head, for a name tag. */
+  get headY() { return this._head.position.y; }
 
   setBodyOpacity(v) {
     for (const seg of this._segments) {
@@ -316,6 +342,7 @@ export class RealisticBody {
     for (let i = 0; i < 17; i++) {
       vecs[i].set(k[i][0], k[i][1], k[i][2]);
     }
+    vecs[17].addVectors(vecs[5], vecs[6]).multiplyScalar(0.5);
 
     // Helper: position+orient cylinder mesh between two keypoints
     const orientSeg = (mesh, pA, pB) => {

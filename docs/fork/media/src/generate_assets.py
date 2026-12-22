@@ -13,13 +13,7 @@ UI_ASSETS = ROOT / "ui" / "assets"
 MEDIA_DIR = ROOT / "docs" / "fork" / "media"
 SRC_DIR = MEDIA_DIR / "src"
 
-FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="WeView logo">
-  <rect width="64" height="64" rx="12" fill="#15181a"/>
-  <g fill="none" stroke="#fbfbfa" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M18 19c8-8 20-8 28 0" stroke="#f0b44c" stroke-dasharray="1 8"/>
-    <path d="M15 31h34M25 31v16c0 3-3 4-5.5 3M39 31v13.5c0 4 2.5 6 7 5"/>
-  </g>
-</svg>
+FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="WeView logo"><rect x="1" y="1" width="62" height="62" rx="15" fill="#0d1a24" stroke="#4dd9f2" stroke-opacity=".45" stroke-width="2"/><g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20c8-9 22-9 30 0" stroke="#f5b84f" stroke-dasharray="1 8.5"/><path d="M15 32h34M25 32v15c0 3-3 4-5.5 3M39 32v12.5c0 4 2.5 6 7 5" stroke="#f3f6fc"/></g></svg>
 """
 
 
@@ -69,7 +63,7 @@ def render_pngs() -> None:
                 page.goto(f"{base_url}/{url_path}", wait_until="load")
                 if "pose-fusion" in url_path:
                     page.click("#simulated-only-btn")
-                page.add_style_tag(content=".caption, .pose-state { display: none !important; }")
+                page.add_style_tag(content=".hud { display: none !important; }")
                 page.wait_for_timeout(wait_ms)
                 target = page.locator(selector) if selector else page
                 target.screenshot(path=str(UI_ASSETS / out_name), type="jpeg", quality=82)
@@ -77,8 +71,8 @@ def render_pngs() -> None:
                 print(f"Rendered ui/assets/{out_name}")
 
             # The landing page and the card use these, so they come first.
-            demo("ui/observatory-3d.html", "demo-observatory-3d.jpg", 1620, 900, "#stage", 9000)
-            demo("ui/pose-fusion-weview.html", "demo-pose.jpg", 1300, 592, "main", 4000)
+            demo("ui/observatory-3d.html", "demo-observatory-3d.jpg", 1704, 940, "#stage", 9000)
+            demo("ui/pose-fusion-weview.html", "demo-pose.jpg", 1368, 632, ".stage", 4000)
             demo("ui/observatory.html", "demo-observatory-2d.jpg", 1280, 720, None, 9000)
             snap("docs/fork/media/src/social-card.html", UI_ASSETS / "og-image.png", 1200, 630)
             snap("docs/fork/media/src/social-card.html", MEDIA_DIR / "social-preview.png", 1280, 640)
