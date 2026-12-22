@@ -1,0 +1,6 @@
+# Session 2 on 2026-12-22, one ESP32-S3 node, recording start 10:26:04 (local time).
+# From the owner's report: inside the whole time from 10:23:54, left at 10:33:40 (456 s).
+# The planned out/in segments did not happen; 450-470 s (leaving) is not labelled.
+start_s,end_s,count,note
+0,450,1,owner inside (sitting/moving, not recorded per segment)
+470,530,0,empty (owner outside)
