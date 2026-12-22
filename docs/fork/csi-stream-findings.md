@@ -11,7 +11,8 @@ calibration, session A for trying things out, session B as test data. The raw
 files are not in the repository (about 20 MB, and they are CSI from my home),
 so the numbers below can be repeated on new recordings but not from a clone.
 The labels are in `eval/runs/2026-12-22-raw-session*.labels.csv`. They follow the
-schedule I was given for each segment; I did not log the actual times separately.
+planned schedule; I confirmed afterwards that I had kept to it, but did not log
+the exact times.
 
 ## Why the two detectors were stuck
 
