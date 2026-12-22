@@ -1,7 +1,7 @@
 # Raw session A (development data) on 2026-12-22, one ESP32-S3 node.
 # Times are seconds from the first packet of the bridge recording (11:05:51 local).
-# Labels are the planned segments, switching on the minute; actual times were not
-# logged separately. 0-68.75 s (before the first segment) is not labelled.
+# Labels are the planned segments, switching on the minute; the owner confirmed
+# afterwards that they were followed on time, exact times were not logged. 0-68.75 s (before the first segment) is not labelled.
 start_s,end_s,count,note
 68.75,188.75,1,sitting
 188.75,308.75,0,empty

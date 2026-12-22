@@ -1,6 +1,7 @@
 # Raw session B (held-out test data) on 2026-12-22, one ESP32-S3 node.
 # Times are seconds from the first packet of the bridge recording (11:17:10 local).
-# Labels are the planned segments; actual times were not logged separately.
+# Labels are the planned segments; the owner confirmed afterwards that
+# they were followed on time, exact times were not logged.
 # The board stopped sending at 11:22:04 (about 294 s), so the planned
 # sitting and final empty segments were never recorded.
 start_s,end_s,count,note
