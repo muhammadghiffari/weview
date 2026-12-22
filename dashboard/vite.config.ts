@@ -5,7 +5,18 @@ import { VitePWA } from 'vite-plugin-pwa';
 // Dashboard for ADR-092 — Vite + Lit + WASM in a Web Worker.
 // Hosted at /RuView/nvsim/ on GitHub Pages; base path is configurable
 // via NVSIM_BASE so local dev (npm run dev) stays at "/".
-const base = (globalThis as { process?: { env?: { NVSIM_BASE?: string } } }).process?.env?.NVSIM_BASE ?? '/';
+const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+const base = env.NVSIM_BASE ?? '/';
+
+// WeView: the sensing server sends no CORS headers, so the dashboard posts
+// camera hints to its own origin and the dev/preview server forwards that
+// one path to the sensing server's HTTP port. Only this path: with
+// `vite --host`, a wider proxy would hand LAN clients every /api/v1
+// endpoint of a loopback-only server. changeOrigin rewrites Host to the
+// target, which the server's Host allowlist accepts.
+const sensingProxy = {
+  '/api/v1/camera-hint': { target: env.SENSING_HTTP ?? 'http://localhost:8080', changeOrigin: true },
+};
 
 export default defineConfig({
   base,
@@ -74,9 +85,13 @@ export default defineConfig({
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/**'],
     passWithNoTests: true,
   },
+  preview: {
+    proxy: sensingProxy,
+  },
   server: {
     port: 5173,
     strictPort: true,
+    proxy: sensingProxy,
     fs: {
       allow: ['..', '.'],
     },

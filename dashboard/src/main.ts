@@ -16,7 +16,7 @@ import {
 } from './store/appStore';
 import { APP_RUNTIMES, type AppRuntimeContext } from './store/appRuntimes';
 import { kvGet, kvSet } from './store/persistence';
-import { setBackendUrl, parseWifiPersons } from './store/fusionEngine';
+import { parseWifiPersons } from './store/fusionEngine';
 
 function applyTheme(t: string): void {
   document.documentElement.setAttribute('data-theme', t);
@@ -57,14 +57,10 @@ function applyMotion(reduced: boolean): void {
   if (savedWsUrl) wsUrl.value = savedWsUrl;
   const savedTransport = (await kvGet<'wasm' | 'ws'>('transport')) ?? 'wasm';
   transport.value = savedTransport;
-  effect(() => { 
-    void kvSet('wsUrl', wsUrl.value); 
-    // Extract base URL from WS URL to use for the HTTP POST camera-hint
-    if (wsUrl.value) {
-      const httpUrl = wsUrl.value.replace(/^ws/, 'http').replace(/\/ws\/stream$/, '');
-      setBackendUrl(httpUrl);
-    }
-  });
+  // Camera hints go to the same-origin /api/v1 path (proxied by Vite), not to
+  // an address derived from the WS URL: that URL may be an nvsim-server, and
+  // the sensing server's WebSocket port (8765) is not its HTTP port (8080).
+  effect(() => { void kvSet('wsUrl', wsUrl.value); });
   effect(() => { void kvSet('transport', transport.value); });
 
   // Per-app runtime scratch state + history buffer (defined first so the

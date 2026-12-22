@@ -14,8 +14,8 @@ import { effect } from '@preact/signals-core';
 import {
   cameraPersons, cameraConfidence, cameraActive,
   wifiPersons, wifiPersonCount,
-  fusionMode, fusedPersons,
-  type FusionPerson, type FusionKeypoint,
+  fusionMode, fusedPersons, hintStatus, hintToken,
+  type FusionPerson, type FusionKeypoint, type HintStatus,
 } from './appStore';
 
 // ── Thresholds ───────────────────────────────────────────────────────────────
@@ -23,6 +23,7 @@ import {
 const CAMERA_PRIMARY_THRESHOLD  = 0.70;  // above → camera wins
 const CAMERA_FALLBACK_THRESHOLD = 0.30;  // below → wifi wins
 const HINT_SEND_INTERVAL_MS     = 500;   // how often to POST camera-hint to backend
+const HINT_TIMEOUT_MS           = 2000;  // give up on a hint request after this
 
 // ── COCO-17 bone connections for keypoint interpolation ──────────────────────
 
@@ -45,29 +46,67 @@ export const KP_NAMES = [
 ];
 
 // ── Hint sender ──────────────────────────────────────────────────────────────
+//
+// The sensing server sets no CORS headers, so the hint goes to a same-origin
+// path: `npm run dev` and `npm run preview` proxy /api/v1 to the sensing
+// server (vite.config.ts, SENSING_HTTP, default http://localhost:8080).
+// setBackendUrl() overrides the origin for a server that allows it.
 
 let _lastHintSent = 0;
 let _backendUrl = '';
 
 export function setBackendUrl(url: string): void {
-  _backendUrl = url;
+  _backendUrl = url.replace(/\/+$/, '');
 }
 
-async function sendCameraHint(personCount: number, confidence: number): Promise<void> {
-  const now = Date.now();
-  if (now - _lastHintSent < HINT_SEND_INTERVAL_MS) return;
+/** Test hook: forget when the last hint was sent. */
+export function resetHintThrottle(): void {
+  _lastHintSent = 0;
+}
+
+export function hintEndpoint(): string {
+  return `${_backendUrl}/api/v1/camera-hint`;
+}
+
+/**
+ * POST a camera person count to the sensing server, at most every
+ * HINT_SEND_INTERVAL_MS. Returns the outcome (also stored in `hintStatus`),
+ * or null when the call was throttled or the input was unusable.
+ */
+export async function sendCameraHint(
+  personCount: number,
+  confidence: number,
+  now: number = Date.now(),
+): Promise<HintStatus | null> {
+  if (!Number.isFinite(personCount) || !Number.isFinite(confidence)) return null;
+  if (now - _lastHintSent < HINT_SEND_INTERVAL_MS) return null;
   _lastHintSent = now;
 
-  const base = _backendUrl || `http://${window.location.hostname}:8080`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  // peek(): typing a token must not re-run the fusion effect that calls this.
+  const token = hintToken.peek().trim();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let status: HintStatus;
   try {
-    await fetch(`${base}/api/v1/camera-hint`, {
+    const res = await fetch(hintEndpoint(), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ person_count: personCount, confidence, source: 'mediapipe' }),
+      headers,
+      signal: AbortSignal.timeout(HINT_TIMEOUT_MS),
+      // The server requires an integer count and a number for confidence.
+      body: JSON.stringify({
+        person_count: Math.max(0, Math.round(personCount)),
+        confidence: Math.min(1, Math.max(0, confidence)),
+        source: 'mediapipe',
+      }),
     });
+    if (res.ok) status = 'sent';
+    else if (res.status === 401 || res.status === 403) status = 'unauthorized';
+    else status = 'rejected';
   } catch {
-    // Backend may not be running; ignore silently
+    status = 'unreachable';
   }
+  hintStatus.value = status;
+  return status;
 }
 
 // ── Keypoint blend ───────────────────────────────────────────────────────────
@@ -144,8 +183,9 @@ function runFusion(): void {
       }
     }
 
-    // Send blended hint to backend
-    void sendCameraHint(result.length, camConf);
+    // Send the camera's own count. result.length mixes in the WiFi count,
+    // which already contains earlier hints, so it could latch a wrong value.
+    void sendCameraHint(camPersons.length, camConf);
   }
 
   // Cap at 3 persons
