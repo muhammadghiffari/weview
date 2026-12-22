@@ -5,108 +5,105 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WeView | Webcam pose demo (WiFi side simulated)</title>
   <meta name="description" content="Webcam pose estimation with MediaPipe in the browser, next to a simulated WiFi pose. Part of WeView, a fork of RuView.">
-  <meta name="theme-color" content="#131517">
+  <meta name="theme-color" content="#07090e">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;family=Plus+Jakarta+Sans:wght@400..800&amp;display=swap">
   <link rel="stylesheet" href="assets/weview.css">
   <link rel="stylesheet" href="pose-fusion/css/weview-pose.css">
 </head>
 <body>
-  <a href="#side" class="skip-link">Skip to controls and readings</a>
+  <a href="#side" class="skip-link">Skip to readings and controls</a>
 
-  <header class="toolbar">
-    <a href="weview.html" class="wordmark">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="currentColor"/><g fill="none" stroke="var(--bg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 19c8-8 20-8 28 0" stroke-dasharray="1 8"/><path d="M15 31h34M25 31v16c0 3-3 4-5.5 3M39 31v13.5c0 4 2.5 6 7 5"/></g></svg>
-      WeView
-    </a>
-    <h1>Webcam pose</h1>
-    <nav aria-label="Demos">
-      <a href="weview.html#demos">All demos</a>
+  <header class="topbar">
+    <a href="weview.html" class="wordmark"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="15" fill="#0d1a24" stroke="#4dd9f2" stroke-opacity=".45" stroke-width="2"/><g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20c8-9 22-9 30 0" stroke="#f5b84f" stroke-dasharray="1 8.5"/><path d="M15 32h34M25 32v15c0 3-3 4-5.5 3M39 32v12.5c0 4 2.5 6 7 5" stroke="#f3f6fc"/></g></svg><span>WeView</span></a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="weview.html">Overview</a>
       <a href="observatory-3d.html">Observatory 3D</a>
+      <a href="pose-fusion-weview.html" aria-current="page">Webcam pose</a>
     </nav>
+    <div class="topbar-end"><span class="note"><span id="status-label">Webcam off</span>, <span id="fps-display">-- FPS</span></span></div>
   </header>
 
-  <main class="stage video-panel" aria-label="Webcam and skeleton">
-    <video id="webcam" autoplay playsinline muted></video>
-    <canvas id="skeleton-canvas" aria-hidden="true"></canvas>
-    <p id="pose-state" class="pose-state" role="status"></p>
-    <div id="camera-prompt" class="camera-prompt">
-      <h2>See your pose from the webcam</h2>
-      <p id="camera-prompt-text">MediaPipe finds your joints in this browser tab. The image is not uploaded.</p>
-      <div class="row">
-        <button id="start-camera-btn" class="btn btn--primary" type="button">Turn on webcam</button>
-        <button id="simulated-only-btn" class="btn" type="button">Continue without webcam</button>
+  <main class="viewport" aria-label="Webcam and skeleton">
+    <h1 class="visually-hidden">Webcam pose</h1>
+    <div class="stage video-panel">
+      <video id="webcam" autoplay playsinline muted></video>
+      <canvas id="skeleton-canvas" aria-hidden="true"></canvas>
+      <div id="camera-prompt" class="camera-prompt">
+        <h2>See your pose from the webcam</h2>
+        <p id="camera-prompt-text">MediaPipe finds your joints in this browser tab. The image is not uploaded.</p>
+        <div class="row">
+          <button id="start-camera-btn" class="btn btn--primary" type="button">Turn on webcam</button>
+          <button id="simulated-only-btn" class="btn" type="button">Continue without webcam</button>
+        </div>
       </div>
     </div>
+    <div class="hud hud--tl">
+      <fieldset class="cluster" id="mode-group">
+        <legend class="visually-hidden">What to show</legend>
+        <label><input type="radio" name="mode" value="dual" checked>Both</label>
+        <label><input type="radio" name="mode" value="video">Webcam</label>
+        <label><input type="radio" name="mode" value="csi">WiFi (simulated)</label>
+      </fieldset>
+    </div>
+    <div class="hud hud--bl"><p id="pose-state" class="pose-state" role="status"></p></div>
+    <div class="hud hud--br"><div class="cluster"><button id="pause-btn" type="button" aria-pressed="false">Pause</button></div></div>
   </main>
 
-  <aside class="side" id="side" tabindex="-1" aria-label="Controls and readings">
-    <section class="controls" aria-label="Controls">
-      <label class="field"><span>Show</span>
-        <select id="mode-select">
-          <option value="dual">Webcam and simulated WiFi</option>
-          <option value="video">Webcam only</option>
-          <option value="csi">Simulated WiFi only</option>
-        </select>
-      </label>
-      <div class="field">
-        <label for="confidence-slider">Hide joints below <output id="confidence-value">0.30</output> confidence</label>
-        <input type="range" id="confidence-slider" min="0" max="1" step="0.05" value="0.3">
-      </div>
-      <div class="row">
-        <button class="btn" id="pause-btn" type="button" aria-pressed="false">Pause</button>
-      </div>
-      <p class="note"><span id="status-label">Webcam off</span>, <span id="fps-display">-- FPS</span></p>
-    </section>
-
-    <section aria-labelledby="t-conf">
+  <aside class="side" id="side" tabindex="-1" aria-label="Readings and controls">
+    <section class="panel" aria-labelledby="t-conf">
       <h2 id="t-conf">Joint confidence</h2>
       <div class="bars">
         <div class="bar"><span class="source source--cam">Webcam</span><output id="video-bar-val">0%</output><div class="bar-track"><i id="video-bar"></i></div></div>
         <div class="bar bar--sim"><span class="source source--sim">WiFi, simulated</span><output id="csi-bar-val">0%</output><div class="bar-track"><i id="csi-bar"></i></div></div>
       </div>
       <p class="note">How sure the model is that a joint is visible, averaged. It is not an accuracy figure.</p>
+      <div class="field threshold">
+        <label for="confidence-slider">Hide joints below <output id="confidence-value">0.30</output></label>
+        <input type="range" id="confidence-slider" min="0" max="1" step="0.05" value="0.3">
+      </div>
     </section>
 
-    <section aria-labelledby="t-csi">
-      <div class="section-head">
+    <section class="panel" aria-labelledby="t-csi">
+      <div class="panel-head">
         <h2 id="t-csi">WiFi signal</h2>
         <span class="source source--sim" id="csi-source-badge">Simulated</span>
       </div>
-      <div class="plot"><canvas id="csi-canvas" width="308" height="120" role="img" aria-label="Signal amplitude per subcarrier over time"></canvas></div>
-      <dl class="readings"><dt>Signal strength</dt><dd id="rssi-value">-- dBm</dd></dl>
-      <canvas id="rssi-sparkline" width="308" height="40" role="img" aria-label="Signal strength over the last moments"></canvas>
+      <div class="plot"><canvas id="csi-canvas" width="358" height="120" role="img" aria-label="Signal amplitude per subcarrier over time"></canvas></div>
+      <div class="trend">
+        <dl><dt>Strength</dt><dd id="rssi-value">-- dBm</dd></dl>
+        <canvas id="rssi-sparkline" width="240" height="40" role="img" aria-label="Signal strength over the last moments"></canvas>
+      </div>
     </section>
 
-    <details>
+    <details class="panel">
       <summary>Sensing server</summary>
-      <div>
-        <div class="field">
-          <label for="ws-url">Server address</label>
+      <div class="field">
+        <label for="ws-url">Server address</label>
+        <div class="connect">
           <input type="text" id="ws-url" placeholder="ws://localhost:8765/ws/sensing" spellcheck="false" autocomplete="off">
+          <button class="btn" id="connect-ws-btn" type="button">Connect</button>
         </div>
-        <div class="row connect"><button class="btn" id="connect-ws-btn" type="button">Connect</button></div>
-        <p class="note" id="ws-status" role="status">Optional. A connected server replaces the signal plots; the WiFi skeleton stays simulated.</p>
       </div>
+      <p class="note" id="ws-status" role="status">Optional. A connected server replaces the signal plots; the WiFi skeleton stays simulated.</p>
     </details>
 
-    <details id="more-panel">
+    <details class="panel" id="more-panel">
       <summary>Pose centre and timing</summary>
-      <div>
-        <div class="plot"><canvas id="embedding-canvas" width="308" height="140" role="img" aria-label="Trail of the centre of the webcam and simulated WiFi poses"></canvas></div>
-        <dl class="readings">
-          <dt>Pose model</dt><dd id="lat-video">--</dd>
-          <dt>WiFi simulation</dt><dd id="lat-csi">--</dd>
-          <dt>Whole frame</dt><dd id="lat-total">--</dd>
-        </dl>
-        <p class="note" id="cnn-backend">MediaPipe Pose Landmarker (lite), not loaded</p>
-      </div>
+      <div class="plot"><canvas id="embedding-canvas" width="358" height="140" role="img" aria-label="Trail of the centre of the webcam and simulated WiFi poses"></canvas></div>
+      <dl class="tiles" style="--cols:3">
+        <div><dt>Pose model</dt><dd id="lat-video">--</dd></div>
+        <div><dt>WiFi sim</dt><dd id="lat-csi">--</dd></div>
+        <div><dt>Whole frame</dt><dd id="lat-total">--</dd></div>
+      </dl>
+      <p class="note" id="cnn-backend">MediaPipe Pose Landmarker (lite), not loaded</p>
     </details>
 
-    <section>
-      <p class="note">Based on <a href="https://github.com/ruvnet/RuView">RuView</a> by ruvnet and contributors. MIT License.</p>
-    </section>
+    <p class="note">Based on <a href="https://github.com/ruvnet/RuView">RuView</a> by ruvnet and contributors. MIT License.</p>
   </aside>
 
-  <script type="module" src="pose-fusion/js/main-weview.js?v=15"></script>
+  <script type="module" src="pose-fusion/js/main-weview.js?v=16"></script>
 </body>
 </html>

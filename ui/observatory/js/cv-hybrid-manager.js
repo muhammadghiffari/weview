@@ -285,7 +285,7 @@ export class CVHybridManager {
       const pB = pt(MP_TO_COCO[b]);
       if (pA.vis < 0.3 || pB.vis < 0.3) continue;
       const alpha = Math.min(pA.vis, pB.vis);
-      ctx.strokeStyle = `rgba(120,191,242,${alpha * 0.9})`;
+      ctx.strokeStyle = `rgba(134,184,255,${alpha * 0.9})`;
       ctx.beginPath();
       ctx.moveTo(pA.x, pA.y);
       ctx.lineTo(pB.x, pB.y);

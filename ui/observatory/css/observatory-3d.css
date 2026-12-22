@@ -2,70 +2,85 @@
 
 #observatory-canvas { position: absolute; inset: 0; display: block; max-width: none; touch-action: none; cursor: grab; }
 #observatory-canvas:active { cursor: grabbing; }
-#observatory-canvas:focus-visible { outline-offset: -3px; }
+#observatory-canvas:focus-visible { outline-offset: -3px; border-radius: var(--r-panel); }
 
-.caption {
-  position: absolute; left: 1rem; bottom: 1rem; max-width: min(44ch, calc(100% - 2rem));
-  padding: 0.6rem 0.8rem; border-radius: var(--radius); background: rgb(19 21 23 / 0.86); pointer-events: none;
+.labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.fall-alert, #fps-counter {
+  position: absolute; left: 50%; top: 4.6rem; transform: translateX(-50%); padding: 0.4rem 0.8rem;
+  border: 1px dashed var(--sim); border-radius: var(--r-control); background: rgb(8 11 18 / 0.9); color: var(--sim); font-weight: 650;
 }
-.caption #scenario-description { font-size: 1rem; }
-.caption-sub { color: var(--ink-2); font-size: 0.8125rem; }
-.fall-alert {
-  position: absolute; left: 1rem; top: 1rem; padding: 0.4rem 0.75rem; border-radius: var(--radius);
-  background: var(--bg); border: 1px dashed var(--sim); color: var(--sim); font-weight: 600;
-}
-#fps-counter {
-  position: absolute; right: 1rem; top: 1rem; padding: 0.2rem 0.5rem; border-radius: var(--radius);
-  background: rgb(19 21 23 / 0.86); font-variant-numeric: tabular-nums;
-}
+#fps-counter { top: auto; bottom: 0.9rem; border: 0; color: var(--ink-2); font: 500 0.8125rem var(--mono); }
 
-.scene-controls { display: grid; gap: 0.85rem; }
+/* One card per person: click to inspect */
+.people button {
+  display: grid; min-width: 118px; padding: 0.5rem 0.85rem 0.55rem; text-align: left; border: 1px solid var(--line);
+  border-radius: 11px; background: rgb(10 14 21 / 0.88); line-height: 1.35;
+}
+.people button:hover { border-color: var(--line-2); }
+.people button[aria-pressed="true"] { border-color: var(--tint); background: color-mix(in srgb, var(--tint) 15%, #0a0e15); }
+.people b { display: flex; align-items: center; gap: 0.45rem; font-weight: 650; }
+.people b::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--tint); }
+.people span { color: var(--ink-2); font-size: 0.8125rem; }
+
+.scene-text { margin-top: 0.85rem; font-size: 1.0625rem; font-weight: 600; line-height: 1.4; }
+.scene-text + .note { margin-top: 0.15rem; }
+
+.person { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.9rem; }
+.person h2 { display: flex; align-items: center; gap: 0.5rem; color: var(--ink-2); font-size: 0.875rem; font-weight: 550; }
+.person h2::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--tint); }
+.person p { font-size: 1.5rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; }
+.ring { position: relative; display: grid; grid-template-columns: 60px 4.6rem; align-items: center; gap: 0.6rem; color: var(--ink-2); font-size: 0.75rem; line-height: 1.35; }
+.ring svg { width: 60px; height: 60px; transform: rotate(-90deg); fill: none; stroke-width: 4; }
+.ring circle { stroke: rgb(255 255 255 / 0.09); }
+.ring circle + circle { stroke: var(--sim); stroke-linecap: round; transition: stroke-dashoffset 0.3s; }
+.is-live .ring circle + circle { stroke: var(--live); }
+.ring b { position: absolute; left: 0; width: 60px; text-align: center; color: var(--ink); font: 600 0.8125rem var(--mono); }
 
 /* The label text comes from RuView's HUD module in capitals. */
 #presence-label { display: inline-block; text-transform: lowercase; }
 #presence-label::first-letter { text-transform: uppercase; }
+#rssi-sparkline { display: block; width: 100%; height: 44px; margin-block: 0.75rem 0.5rem; }
+#densepose-canvas { display: block; width: 100%; height: auto; border-radius: 10px; background: #06080d; }
 
-#rssi-sparkline { display: block; width: 100%; height: 52px; margin-block: 0.85rem 0.6rem; border-bottom: 1px solid var(--line); }
-#densepose-canvas { display: block; width: 100%; height: auto; margin-bottom: 0.5rem; border-radius: var(--radius); }
+.cluster--small { padding: 3px; border-radius: 11px; }
+.cluster--small button { min-height: 28px; padding: 0.15rem 0.65rem; }
+.cluster--fill { margin-block: 0.75rem; }
+.cluster--fill button { flex: 1; }
+.chart { position: relative; height: 136px; border-radius: 10px; background: #06080d; overflow: hidden; }
+.chart canvas { display: block; width: 100%; height: 100%; }
+.chart .note { position: absolute; inset: 0; display: grid; place-items: center; }
 
-.link-btn { padding: 0.25rem 0; border: 0; background: none; color: var(--ink-2); font-size: 0.8125rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.link-btn:hover { color: var(--ink); }
-.cv-inset.collapsed #cv-inset-body { display: none; }
-.cv-inset.collapsed .section-head { margin-bottom: 0; }
-.cam { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; background: #000; }
+.events { list-style: none; min-height: 8.6rem; margin-top: 0.6rem; }
+.events li { display: flex; gap: 0.85rem; padding-block: 0.3rem; }
+.events li + li { color: var(--ink-2); }
+.events time { color: var(--ink-2); font: 500 0.8125rem/1.7 var(--mono); }
+
+.cam { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; }
 .cam video, .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.cam-empty {
-  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 0.6rem; padding: 0.75rem; text-align: center; background: var(--surface); text-wrap: balance;
-}
-.segments { display: grid; grid-template-columns: repeat(3, 1fr); margin-block: 0.75rem; border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; }
-.segments button { min-height: 36px; padding: 0.3rem; border: 0; background: none; color: var(--ink-2); cursor: pointer; }
-.segments button + button { border-left: 1px solid var(--line-strong); }
-.segments button:hover { color: var(--ink); background: var(--surface); }
-.segments button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
-.segments button:focus-visible { outline-offset: -3px; }
+.cam-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; padding: 0.75rem; text-align: center; background: var(--raised); text-wrap: balance; }
 
 dialog {
   width: min(440px, calc(100% - 2rem)); max-height: min(720px, calc(100dvh - 2rem)); padding: 0 1.25rem 1.25rem;
-  border: 1px solid var(--line-strong); border-radius: 10px; background: var(--bg); color: var(--ink);
+  border: 1px solid var(--line-2); border-radius: 18px; background: var(--panel); color: var(--ink);
 }
-dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+dialog::backdrop { background: rgb(3 5 9 / 0.7); }
 .settings-head {
   position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
-  margin-inline: -1.25rem; padding: 0.85rem 1.25rem; background: var(--bg); border-bottom: 1px solid var(--line);
+  margin-inline: -1.25rem; padding: 0.85rem 1.25rem; background: var(--panel); border-bottom: 1px solid var(--line);
 }
 .settings-head h2 { font-size: 1.125rem; }
-dialog fieldset { display: grid; gap: 0.6rem; margin-block: 1.25rem; padding: 0; border: 0; min-width: 0; }
+dialog fieldset { display: grid; gap: 0.6rem; margin-block: 1.25rem; border: 0; min-width: 0; }
 dialog legend { padding: 0; margin-bottom: 0.5rem; font-weight: 650; }
 .setting { display: grid; grid-template-columns: 8.5rem 1fr 2.75rem; align-items: center; gap: 0.75rem; min-height: 32px; }
 .setting span { color: var(--ink-2); }
 .setting input[type="range"] { width: 100%; min-width: 0; margin: 0; }
-.setting output { text-align: right; font-variant-numeric: tabular-nums; }
+.setting output { text-align: right; font: 500 0.8125rem var(--mono); }
 .setting--check { grid-template-columns: 1fr auto; cursor: pointer; }
 .setting--check input { width: 20px; height: 20px; }
 .keys { margin-top: 1rem; }
-kbd { padding: 0.05rem 0.35rem; border: 1px solid var(--line-strong); border-radius: 4px; font: 0.8125rem var(--sans); color: var(--ink); }
+kbd { padding: 0.05rem 0.4rem; border: 1px solid var(--line-2); border-radius: 5px; font: 500 0.8125rem var(--mono); color: var(--ink); }
 
 @media (max-width: 860px) {
-  .segments button { min-height: 44px; }
+  .people { margin-top: 0.6rem; }
+  .people button { flex: 1 1 118px; }
 }

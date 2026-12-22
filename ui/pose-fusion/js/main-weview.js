@@ -37,10 +37,16 @@ const latency = { video: 0, csi: 0, fusion: 0, total: 0 };
 // === Components ===
 const csiSimulator = new CsiSimulator({ subcarriers: 52, timeWindow: 56 });
 const renderer = new CanvasRenderer();
+// One hue instead of a rainbow: brighter is stronger, amber or green is the source.
+renderer._heatmapColor = (v) => {
+  const [r, g, b] = _badgeLive === 'live' ? [95, 224, 164] : [245, 184, 79];
+  const k = 0.06 + 0.94 * v ** 1.5;
+  return `rgb(${Math.round(6 + (r - 6) * k)}, ${Math.round(8 + (g - 8) * k)}, ${Math.round(13 + (b - 13) * k)})`;
+};
 // Same colours as the page: blue is the webcam, amber is simulated.
 Object.assign(renderer.colors, {
-  joint: '#78bff2', jointGlow: 'rgba(120, 191, 242, 0.35)', limb: '#a5d5f8', limbGlow: 'rgba(120, 191, 242, 0.12)',
-  csiJoint: '#f0b44c', csiLimb: '#f0b44c', videoEmb: '#78bff2', csiEmb: '#f0b44c', fusedEmb: '#adb4b8',
+  joint: '#86b8ff', jointGlow: 'rgba(134, 184, 255, 0.35)', limb: '#b4d2ff', limbGlow: 'rgba(134, 184, 255, 0.12)',
+  csiJoint: '#f5b84f', csiLimb: '#f5b84f', videoEmb: '#86b8ff', csiEmb: '#f5b84f', fusedEmb: '#adb4b8',
 });
 
 // === DOM Elements ===
@@ -52,7 +58,7 @@ const csiCtx = csiCanvas.getContext('2d');
 const embeddingCanvas = document.getElementById('embedding-canvas');
 const embeddingCtx = embeddingCanvas.getContext('2d');
 
-const modeSelect = document.getElementById('mode-select');
+const modeGroup = document.getElementById('mode-group');
 const statusLabel = document.getElementById('status-label');
 const fpsDisplay = document.getElementById('fps-display');
 const cameraPrompt = document.getElementById('camera-prompt');
@@ -245,12 +251,14 @@ function init() {
   resizeCanvases();
   window.addEventListener('resize', resizeCanvases);
 
-  modeSelect.addEventListener('change', (e) => { mode = e.target.value; updateModeUI(); });
+  modeGroup.addEventListener('change', (e) => { mode = e.target.value; updateModeUI(); });
   startCameraBtn.addEventListener('click', startCamera);
   simulatedOnlyBtn.addEventListener('click', () => {
-    mode = modeSelect.value = 'csi';
+    mode = 'csi';
+    const option = modeGroup.querySelector('[value="csi"]');
+    option.checked = true;
     updateModeUI();
-    modeSelect.focus();
+    option.focus();
   });
   morePanel.addEventListener('toggle', resizeCanvases);
   pauseBtn.addEventListener('click', () => {
@@ -509,7 +517,7 @@ function drawPlaceholderLabel(ctx, kps, width, height) {
   const w = ctx.measureText(text).width + 14;
   ctx.fillStyle = 'rgba(8, 12, 20, 0.85)';
   ctx.fillRect(-w / 2, -10, w, 20);
-  ctx.fillStyle = '#f0b44c';
+  ctx.fillStyle = '#f5b84f';
   ctx.fillText(text, 0, 0);
   ctx.restore();
 }
@@ -578,7 +586,7 @@ function drawRssiSparkline() {
     const y = h - ((rssiHistory[i] + 100) / 70) * h;
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = _badgeLive === 'live' ? '#66d198' : '#f0b44c';
+  ctx.strokeStyle = _badgeLive === 'live' ? '#5fe0a4' : '#f5b84f';
   ctx.lineWidth = 1.5;
   ctx.setLineDash(_badgeLive === 'live' ? [] : [5, 3]);
   ctx.stroke();

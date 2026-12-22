@@ -16,14 +16,22 @@ import { ScenarioProps } from './scenario-props.js';
 import { HudController, DEFAULTS, SETTINGS_VERSION } from './hud-controller.js';
 import { RealisticBody } from './realistic-body.js';
 import { CVHybridManager } from './cv-hybrid-manager.js';
+import { SceneMarkers } from './scene-markers.js';
+import { Inspector } from './inspector.js';
 
 const MAX_BODIES = 4;
 const STORE_KEY = 'weview-observatory-settings';
 const DEFAULT_SCENARIO = 'two_walking';
-const PAGE_DEFAULTS = { bloom: 0, vignette: 0.12, grain: 0, chromatic: 0, exposure: 0.8, ambient: 0.35, field: 0.5 };
+const PAGE_DEFAULTS = { bloom: 0.22, bloomRadius: 0.35, bloomThresh: 0.55, vignette: 0, grain: 0, chromatic: 0, exposure: 1, ambient: 0.3, field: 0.4, renderMode: 'hologram' };
+const TINTS = ['#4dd9f2', '#a58bff', '#5fe0a4', '#ff8fa6'];
+const BACKGROUND = 0x06080d;
 const LOOK_AT = new THREE.Vector3(0.7, 0.8, -0.8);
 const WIDE_VIEW = new THREE.Vector3(3.3, 3.4, 7);
 const TALL_VIEW = new THREE.Vector3(6.2, 5, 8.8);
+const VIEWS = {
+  top: { from: new THREE.Vector3(0, 13, 0.01), at: new THREE.Vector3(0, 0, 0) },
+  front: { from: new THREE.Vector3(0, 1.5, 11.5), at: new THREE.Vector3(0, 1.3, 0) },
+};
 
 // What each generated scene shows. RuView's own descriptions read like sensor
 // claims, and nothing in this view is sensed.
@@ -46,7 +54,7 @@ class Observatory3D {
   constructor() {
     this._canvas = document.getElementById('observatory-canvas');
     this._stage = document.getElementById('stage');
-    this.settings = { ...DEFAULTS, ...PAGE_DEFAULTS, scenario: DEFAULT_SCENARIO, renderMode: 'realistic', bodyOpacity: 0.95, skeletonOverlay: 0.2, muscleDetail: 0.6 };
+    this.settings = { ...DEFAULTS, ...PAGE_DEFAULTS, scenario: DEFAULT_SCENARIO };
     try {
       const v = localStorage.getItem('weview-settings-version');
       if (v === SETTINGS_VERSION) {
@@ -68,8 +76,8 @@ class Observatory3D {
 
     // Scene
     this._scene = new THREE.Scene();
-    this._scene.background = new THREE.Color(0x1d2125);
-    this._scene.fog = new THREE.FogExp2(0x1d2125, 0.012);
+    this._scene.background = new THREE.Color(BACKGROUND);
+    this._scene.fog = new THREE.FogExp2(BACKGROUND, 0.03);
 
     // Camera
     this._camera = new THREE.PerspectiveCamera(this.settings.fov, viewW / viewH, 0.1, 300);
@@ -115,8 +123,15 @@ class Observatory3D {
     // Realistic bodies (replaces wireframe FigurePool)
     this._bodies = [];
     for (let i = 0; i < MAX_BODIES; i++) {
-      this._bodies.push(new RealisticBody(this._scene, this.settings.renderMode || 'realistic'));
+      const body = new RealisticBody(this._scene, this.settings.renderMode, TINTS[i]);
+      this._bodies.push(body);
+      this._styleBody(body);
     }
+
+    this._markers = new SceneMarkers(this._scene, document.getElementById('labels'), TINTS);
+    this._markers.addSource('Router', [-4, 1.15, -3]);
+    this._markers.addSource('Sensor', [2, 1.15, 1.5]);
+    this._inspector = new Inspector();
 
     // Post-processing (half-res bloom reduces overdraw with identical soft glow)
     this._postProcessing = new PostProcessing(this._renderer, this._scene, this._camera);
@@ -192,6 +207,7 @@ class Observatory3D {
     // Input & UI wiring
     this._initKeyboard();
     this._initBottomControls();
+    this._initViewport();
     // NOTE: We don't call _hud.initSettings() because observatory-3d.html
     // has a different settings layout. We init our own settings safely.
     this._initOwnSettings();
@@ -272,20 +288,95 @@ class Observatory3D {
   }
 
   _cycleRenderMode() {
-    const modes = ['realistic', 'densepose', 'xray', 'hybrid'];
-    const cur = modes.indexOf(this.settings.renderMode);
-    this.settings.renderMode = modes[(cur + 1) % modes.length];
-    for (const b of this._bodies) b.setRenderMode(this.settings.renderMode);
+    const modes = ['hologram', 'realistic', 'densepose'];
+    this._setRenderMode(modes[(modes.indexOf(this.settings.renderMode) + 1) % modes.length]);
+    this._saveSettings();
+  }
+
+  _setRenderMode(mode) {
+    this.settings.renderMode = mode;
+    for (const b of this._bodies) { b.setRenderMode(mode); this._styleBody(b); }
     const sel = document.getElementById('opt-render-mode');
-    if (sel) sel.value = this.settings.renderMode;
+    if (sel) sel.value = mode;
+  }
+
+  /** Layer switches decide what of a body is drawn, whatever its style. */
+  _styleBody(body) {
+    const { skeleton = true, body: solid = true } = this._layers ?? {};
+    body.setBodyVisible(solid);
+    body.setSkeletonOverlay(!skeleton ? 0 : this.settings.renderMode === 'hologram' || !solid ? 0.95 : 0);
+  }
+
+  /** View, layer and zoom buttons that sit on the scene. */
+  _initViewport() {
+    this._layers = {};
+    const views = document.querySelectorAll('[data-view]');
+    const mark = view => views.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+    views.forEach(btn => btn.addEventListener('click', () => {
+      const v = VIEWS[btn.dataset.view];
+      this._startCameraTransition(v ? v.from : this._defaultView(), v ? v.at : LOOK_AT);
+      mark(btn.dataset.view);
+    }));
+    // Moving the camera by hand leaves the preset.
+    this._controls.addEventListener('start', () => mark(null));
+    document.querySelectorAll('[data-layer]').forEach(btn => btn.addEventListener('click', () => {
+      const on = btn.getAttribute('aria-pressed') !== 'true';
+      btn.setAttribute('aria-pressed', String(on));
+      const layer = btn.dataset.layer;
+      if (layer === 'field') this._fieldPoints.visible = on;
+      else if (layer === 'waves') this._markers.showWaves = on;
+      else if (layer === 'trails') this._markers.showTrails = on;
+      else { this._layers[layer] = on; this._bodies.forEach(b => this._styleBody(b)); }
+    }));
+    const zoom = factor => {
+      const at = this._controls.target;
+      const offset = this._camera.position.clone().sub(at);
+      offset.setLength(Math.max(this._controls.minDistance, Math.min(this._controls.maxDistance, offset.length() * factor)));
+      this._startCameraTransition(at.clone().add(offset), at);
+    };
+    document.getElementById('btn-zoom-in').addEventListener('click', () => zoom(0.8));
+    document.getElementById('btn-zoom-out').addEventListener('click', () => zoom(1.25));
+  }
+
+  /** What the panels and tags show for each visible person. */
+  _peopleInView(data, fromServer, dt) {
+    const persons = data?.persons || [];
+    const people = [];
+    this._personStates.forEach((st, slot) => {
+      const p = persons[slot];
+      if (!st.visible || !st.initialized || !p) { st.lastX = undefined; return; }
+      if (st.lastX !== undefined && dt > 0 && !this._demoData.paused) {
+        const step = Math.hypot(st.smoothX - st.lastX, st.smoothZ - st.lastZ) / dt;
+        st.speed = (st.speed ?? 0) + (Math.min(step, 4) - (st.speed ?? 0)) * 0.06;
+      }
+      st.lastX = st.smoothX;
+      st.lastZ = st.smoothZ;
+      people.push({
+        slot, name: `Person ${slot + 1}`, tint: TINTS[slot], pose: p.pose || 'unknown',
+        x: st.smoothX, z: st.smoothZ, speed: st.speed, headY: this._bodies[slot].headY,
+      });
+    });
+    return people;
+  }
+
+  _updatePanels(data, live, fromServer, dt, elapsed) {
+    const people = this._peopleInView(data, fromServer, dt);
+    this._inspector.update({
+      data, live, elapsed, paused: this._demoData.paused, scene: this._caption || '',
+      // A server sends no positions; the page places the figure itself, so
+      // the panel must not present that place as a reading.
+      people: fromServer ? people.map(p => ({ ...p, x: NaN, z: NaN, speed: NaN })) : people,
+    });
+    this._markers.update(people.map(p => {
+      const { x, z } = this._bodies[p.slot].floor; // keep ring and tag on the drawn body
+      return { ...p, x, z, selected: p.slot === this._inspector.selected };
+    }), this._camera, elapsed);
   }
 
   _toggleCVPanel() {
-    const inset = document.getElementById('cv-inset');
-    if (!inset) return;
-    const collapsed = inset.classList.toggle('collapsed');
-    const expanded = !collapsed;
-    document.getElementById('cv-toggle-btn')?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    const panel = document.getElementById('cv-inset');
+    panel.open = !panel.open;
+    if (panel.open) panel.scrollIntoView({ block: 'nearest' });
   }
 
   _togglePause() {
@@ -351,14 +442,6 @@ class Observatory3D {
         this._roomWire.visible = e.target.checked;
       });
     }
-    const fieldEl = document.getElementById('opt-signal-field');
-    if (fieldEl) {
-      fieldEl.checked = true;
-      fieldEl.addEventListener('change', e => {
-        this._fieldPoints.visible = e.target.checked;
-      });
-    }
-
     // Data source
     const dsSel = document.getElementById('opt-data-source');
     if (dsSel) {
@@ -395,19 +478,18 @@ class Observatory3D {
     });
     const resetBtn = document.getElementById('btn-reset-settings');
     if (resetBtn) resetBtn.addEventListener('click', () => {
-      const { scenario, dataSource, wsUrl, renderMode } = s;
-      Object.assign(s, DEFAULTS, PAGE_DEFAULTS, { scenario, dataSource, wsUrl, renderMode, bodyOpacity: 0.95, skeletonOverlay: 0.2 });
-      const ranges = { 'opt-ambient': 'ambient', 'opt-exposure': 'exposure', 'opt-fov': 'fov', 'opt-body-opacity': 'bodyOpacity', 'opt-skeleton-overlay': 'skeletonOverlay' };
+      const { scenario, dataSource, wsUrl } = s;
+      Object.assign(s, DEFAULTS, PAGE_DEFAULTS, { scenario, dataSource, wsUrl });
+      this._setRenderMode(s.renderMode);
+      const ranges = { 'opt-ambient': 'ambient', 'opt-exposure': 'exposure', 'opt-fov': 'fov' };
       for (const [id, key] of Object.entries(ranges)) {
         const el = document.getElementById(id);
         el.value = s[key];
         el.dispatchEvent(new Event('input')); // applies, shows and saves the value
       }
-      for (const id of ['opt-room', 'opt-signal-field']) {
-        const el = document.getElementById(id);
-        el.checked = true;
-        el.dispatchEvent(new Event('change'));
-      }
+      const room = document.getElementById('opt-room');
+      room.checked = true;
+      room.dispatchEvent(new Event('change'));
     });
 
     this._grid.visible = s.grid !== false;
@@ -447,12 +529,12 @@ class Observatory3D {
     // Two-tier lifted grid (major 1m + minor 0.5m lines) above floor plane to avoid z-fighting
     this._grid = new THREE.Group();
     this._grid.position.y = 0.004;
-    const majorGrid = new THREE.GridHelper(12, 12, 0x9aa3a8, 0x7d868b);
-    majorGrid.material.opacity = 0.32;
+    const majorGrid = new THREE.GridHelper(12, 12, 0x4dd9f2, 0x8fb4d8);
+    majorGrid.material.opacity = 0.06;
     majorGrid.material.transparent = true;
     majorGrid.material.depthWrite = false;
-    const minorGrid = new THREE.GridHelper(12, 24, 0x7d868b, 0x7d868b);
-    minorGrid.material.opacity = 0.12;
+    const minorGrid = new THREE.GridHelper(12, 24, 0x8fb4d8, 0x8fb4d8);
+    minorGrid.material.opacity = 0.02;
     minorGrid.material.transparent = true;
     minorGrid.material.depthWrite = false;
     this._grid.add(minorGrid, majorGrid);
@@ -460,13 +542,13 @@ class Observatory3D {
 
     const boxGeo = new THREE.BoxGeometry(12, 4, 10);
     const edges = new THREE.EdgesGeometry(boxGeo);
-    this._roomWire = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xaab2b6, opacity: 0.45, transparent: true }));
+    this._roomWire = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x6fb7cf, opacity: 0.14, transparent: true }));
     this._roomWire.position.y = 2;
     this._scene.add(this._roomWire);
 
     const floorGeo = new THREE.PlaneGeometry(12, 10);
     this._floorMat = new THREE.MeshStandardMaterial({
-      color: 0x565d62,
+      color: 0x0c121c,
       roughness: 1 - this.settings.reflect * 0.7,
       metalness: this.settings.reflect * 0.5,
       emissive: 0x000000,
@@ -477,20 +559,8 @@ class Observatory3D {
     floor.receiveShadow = true;
     this._scene.add(floor);
 
-    // Walls: subtle back wall
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x4a5156, roughness: 0.95 });
-    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(12, 4), wallMat);
-    backWall.position.set(0, 2, -5);
-    backWall.receiveShadow = true;
-    this._scene.add(backWall);
-    const sideWall = new THREE.Mesh(new THREE.PlaneGeometry(10, 4), wallMat);
-    sideWall.position.set(-6, 2, 0);
-    sideWall.rotation.y = Math.PI / 2;
-    sideWall.receiveShadow = true;
-    this._scene.add(sideWall);
-
     // Table
-    const tableMat = new THREE.MeshStandardMaterial({ color: 0x6b5840, roughness: 0.55, emissive: 0x1a1408, emissiveIntensity: 0.25 });
+    const tableMat = new THREE.MeshStandardMaterial({ color: 0x2a3446, roughness: 0.7 });
     const table = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.5), tableMat);
     table.position.set(-4, 0.3, -3);
     table.castShadow = true;
@@ -500,7 +570,7 @@ class Observatory3D {
   _buildRouter() {
     this._routerGroup = new THREE.Group();
     this._routerGroup.position.set(-4, 0.92, -3);
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x505060, roughness: 0.2, metalness: 0.7 });
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x55627a, roughness: 0.5, metalness: 0.2 });
     this._routerGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, 0.35), bodyMat));
     for (let i = -1; i <= 1; i++) {
       const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.35), bodyMat);
@@ -551,7 +621,6 @@ class Observatory3D {
   // ---- CV UI ----
   _initCVUI() {
     const startBtn = document.getElementById('cv-start-camera');
-    const toggleBtn = document.getElementById('cv-toggle-btn');
     const noCamera = document.getElementById('cv-no-camera');
     if (startBtn) startBtn.addEventListener('click', async () => {
       const message = document.getElementById('cv-message');
@@ -565,7 +634,6 @@ class Observatory3D {
         if (message) message.textContent = 'The webcam did not start. Check the camera permission in your browser.';
       }
     });
-    if (toggleBtn) toggleBtn.addEventListener('click', () => this._toggleCVPanel());
     document.querySelectorAll('.cv-mode-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.cv-mode-btn').forEach(b => {
@@ -594,29 +662,9 @@ class Observatory3D {
   // ---- Extra settings for 3D ----
   _initExtraSettings() {
     const rmSel = document.getElementById('opt-render-mode');
-    if (rmSel) rmSel.addEventListener('change', e => {
-      this.settings.renderMode = e.target.value;
-      for (const b of this._bodies) b.setRenderMode(e.target.value);
-      this._saveSettings();
-    });
-    this._bindRange3D('opt-body-opacity', 'bodyOpacity', v => { for (const b of this._bodies) b.setBodyOpacity(v); });
-    this._bindRange3D('opt-skeleton-overlay', 'skeletonOverlay', v => { for (const b of this._bodies) b.setSkeletonOverlay(v); });
+    rmSel.value = this.settings.renderMode;
+    rmSel.addEventListener('change', e => { this._setRenderMode(e.target.value); this._saveSettings(); });
   }
-  _bindRange3D(id, key, fn) {
-    const el = document.getElementById(id);
-    const val = document.getElementById(id + '-val');
-    if (!el) return;
-    el.value = this.settings[key] != null ? this.settings[key] : el.value;
-    if (val) val.textContent = el.value;
-    el.addEventListener('input', e => {
-      const v = parseFloat(e.target.value);
-      this.settings[key] = v;
-      if (val) val.textContent = v;
-      if (fn) fn(v);
-      this._saveSettings();
-    });
-  }
-
   // ---- Keyboard ----
   _initKeyboard() {
     window.addEventListener('keydown', e => {
@@ -842,9 +890,9 @@ class Observatory3D {
     main.className = `source source--${kind}`;
     document.getElementById('data-source-text').textContent = live ? 'Live from your sensing server' : 'Simulated data';
     document.getElementById('data-source-detail').textContent = live
-      ? 'Readings come from the server. The figure and its position are inferred.'
+      ? 'Readings come from the server. It sends no positions: this page places the figure.'
       : fromServer ? 'Your sensing server is connected, but it reports simulated data.'
-        : 'Nothing here comes from a sensor.';
+        : 'Nothing here comes from a sensor. Bodies and positions are illustrative.';
     const signal = document.getElementById('signal-source');
     signal.className = `source source--${kind}`;
     signal.textContent = live ? 'From server' : 'Simulated';
@@ -852,6 +900,9 @@ class Observatory3D {
     this._setFieldTint(live);
     this._trendLive = live;
     this._trend = [];
+    this._inspector.reset();
+    this._markers.clearTrails();
+    document.getElementById('person-panel').classList.toggle('is-live', live);
   }
 
   // ---- Animation Loop ----
@@ -891,6 +942,7 @@ class Observatory3D {
     this._updateSignalField(data);
     this._hud.updateHUD(hudData, this._demoData);
     this._updateCaption(live, fromServer, data);
+    this._updatePanels(data, live, fromServer, dt, elapsed);
     this._hud.updateSparkline(data);
     this._updateDensePoseCanvas(elapsed);
 
@@ -1061,7 +1113,7 @@ class Observatory3D {
       const y = h - Math.max(0, Math.min(1, (v + 80) / 60)) * h;
       ctx.lineTo((i / 239) * w, y);
     });
-    ctx.strokeStyle = this._trendLive ? '#66d198' : '#f0b44c';
+    ctx.strokeStyle = this._trendLive ? '#5fe0a4' : '#f5b84f';
     ctx.lineWidth = 1.5;
     ctx.setLineDash(this._trendLive ? [] : [5, 3]);
     ctx.stroke();

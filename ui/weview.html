@@ -5,8 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WeView | WiFi sensing demos and one honest test (fork of RuView)</title>
   <meta name="description" content="Browser demos of WiFi sensing on simulated data, and a measured test of presence detection with one ESP32-S3. WeView is a fork of RuView.">
-  <meta name="theme-color" content="#fbfbfa" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#131517" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#07090e">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&amp;family=Plus+Jakarta+Sans:wght@400..800&amp;display=swap">
+  <link rel="stylesheet" href="assets/weview.css">
   <meta property="og:type" content="website">
   <meta property="og:title" content="WeView | WiFi sensing demos (fork of RuView)">
   <meta property="og:description" content="Browser demos on simulated data, and a measured test of presence detection with one ESP32-S3.">
@@ -16,83 +20,86 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="WeView, a fork of RuView, next to a 3D room with two simulated people">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
-  <link rel="stylesheet" href="assets/weview.css">
   <style>
-    .wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
-    .site-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; padding-block: 1.1rem; }
-    .site-head .wordmark { font-size: 1.125rem; }
-    .site-head nav { display: flex; gap: 1.5rem; }
-    .site-head nav a { padding-block: 0.5rem; text-decoration: none; color: var(--ink-2); }
-    .site-head nav a:hover { color: var(--ink); text-decoration: underline; }
+    .wrap { width: min(1200px, 100% - 2.5rem); margin-inline: auto; }
+    h1 { font-size: clamp(2.35rem, 5.6vw, 4.25rem); font-weight: 750; line-height: 1.03; letter-spacing: -0.035em; text-wrap: balance; }
+    h2 { font-size: clamp(1.6rem, 3.2vw, 2.25rem); font-weight: 700; line-height: 1.15; letter-spacing: -0.025em; text-wrap: balance; }
+    h3 { font-size: 1.1875rem; font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; }
+    .lede { max-width: 62ch; margin-top: 0.7rem; color: var(--ink-2); text-wrap: pretty; }
 
-    .intro { padding-block: clamp(2rem, 6vw, 4.5rem) clamp(2rem, 5vw, 3.5rem); }
-    h1 { max-width: 19ch; font-size: clamp(2.1rem, 5.2vw, 3.6rem); font-weight: 650; line-height: 1.06; letter-spacing: -0.028em; text-wrap: balance; }
-    .intro p { max-width: 60ch; margin-top: 1.25rem; font-size: 1.125rem; color: var(--ink-2); text-wrap: pretty; }
+    /* The scene fills the right of the hero and fades out under the text. */
+    .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+    .hero-scene {
+      position: absolute; right: 0; top: 0; width: 66%; height: 100%; overflow: hidden; pointer-events: none;
+      mask-image: linear-gradient(90deg, transparent, #000 42%); -webkit-mask-image: linear-gradient(90deg, transparent, #000 42%);
+    }
+    .hero-scene img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 40% 40%; transition: opacity 0.5s; }
+    .hero-scene canvas { position: absolute; inset: 0; opacity: 0; transition: opacity 0.5s; }
+    .hero-scene.is-live img { opacity: 0; }
+    .hero-scene.is-live canvas { opacity: 1; }
+    .hero-scene:not(.is-live) .tag { visibility: hidden; }
+    .hero-text { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: min(640px, 78svh); padding-block: 4rem; }
+    .hero h1 { max-width: 12ch; }
+    .hero p { max-width: 45ch; margin-top: 1.4rem; font-size: 1.125rem; color: #c3ccda; text-wrap: pretty; }
+    .hero .row { margin-top: 2rem; }
+    .hero .btn { min-height: 48px; padding-inline: 1.35rem; background-color: rgb(7 9 14 / 0.6); }
+    .hero .btn--primary { background-color: var(--accent); }
+    .hero .btn--primary:hover { background-color: #85e7f8; }
+    .hero .source { margin-top: 1.5rem; }
 
-    h2 { font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 650; line-height: 1.15; letter-spacing: -0.018em; }
-    h3 { font-size: 1.125rem; font-weight: 650; line-height: 1.3; }
-    .lede { max-width: 62ch; margin-top: 0.6rem; color: var(--ink-2); }
+    .section { padding-top: clamp(3.5rem, 8vw, 6rem); }
+    .demos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin-top: 2rem; }
+    .demo { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); transition: border-color 0.15s; }
+    .demo:hover { border-color: var(--line-2); }
+    .demo img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 1px solid var(--line); }
+    .demo div { padding: 1.1rem 1.35rem 1.35rem; }
+    .demo a { text-decoration: none; }
+    .demo a::after { content: ""; position: absolute; inset: 0; }
+    .demo a:focus-visible { outline: none; }
+    .demo:has(a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .demo:hover a { color: var(--accent); }
+    .demo p { margin-top: 0.3rem; max-width: 52ch; color: var(--ink-2); }
 
-    .demos { display: grid; grid-template-columns: 1.85fr 1fr; gap: 2rem 1.75rem; margin-top: 1.75rem; }
-    .demo { position: relative; display: flex; flex-direction: column; }
-    .demo--lead { grid-row: span 2; }
-    .demo img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid var(--line); border-radius: var(--radius); background: #131517; }
-    .demo--lead img { aspect-ratio: 16 / 10.6; }
-    .demo h3 { margin-top: 0.8rem; }
-    .demo--lead h3 { font-size: 1.375rem; }
-    .demo h3 a { text-decoration: none; }
-    .demo h3 a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
-    .demo h3 a:focus-visible { outline: none; }
-    .demo:focus-within:has(a:focus-visible) { outline: 2px solid var(--ink); outline-offset: 6px; border-radius: 3px; }
-    .demo:hover h3 a { text-decoration: underline; text-decoration-thickness: 2px; }
-    .demo:hover img { border-color: var(--line-strong); }
-    .demo p { margin-top: 0.3rem; max-width: 58ch; color: var(--ink-2); }
-
-    .test { margin-top: clamp(3.5rem, 8vw, 6rem); padding-block: clamp(2.5rem, 6vw, 4.25rem); background: var(--surface); }
-    .test-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 2.5rem 3.5rem; margin-top: 2.25rem; }
-
-    .lanes { display: grid; gap: 1.15rem; }
-    .lane-head { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.35rem; }
-    .lane-head b { font-weight: 550; }
-    .lane-head span { font-variant-numeric: tabular-nums; color: var(--ink-2); }
-    .track { position: relative; height: 26px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--bg); overflow: hidden; }
-    .track i { position: absolute; inset-block: 0; background: var(--ink); }
-    .track i.unlabelled { background: repeating-linear-gradient(135deg, var(--line-strong) 0 2px, transparent 2px 6px); }
-    .axis { position: relative; height: 1.4rem; margin-top: 0.4rem; font-size: 0.8125rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+    .test-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1.25rem; margin-top: 2rem; }
+    .test-grid > * { padding: clamp(1.25rem, 3vw, 2rem); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--panel); }
+    .lanes { display: grid; gap: 1.35rem; }
+    .lane-head { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.45rem; }
+    .lane-head b { font-weight: 600; }
+    .lane-head span { color: var(--ink-2); font: 600 0.9375rem/1.7 var(--mono); }
+    .track { position: relative; height: 30px; border-radius: 8px; background: rgb(255 255 255 / 0.06); box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
+    .track i { position: absolute; inset-block: 0; background: var(--accent); }
+    .track i.unlabelled, .key .k-un { background: repeating-linear-gradient(135deg, var(--control) 0 2px, transparent 2px 6px); }
+    .axis { position: relative; height: 1.5rem; margin-top: 0.5rem; color: var(--ink-2); font: 500 0.8125rem/1.6 var(--mono); }
     .axis span { position: absolute; transform: translateX(-50%); }
     .axis span:first-child { transform: none; }
-    figcaption { margin-top: 1rem; font-size: 0.875rem; color: var(--ink-2); max-width: 66ch; }
-    .key { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; margin-bottom: 1.25rem; font-size: 0.875rem; color: var(--ink-2); }
-    .key span { display: inline-flex; align-items: center; gap: 0.45rem; }
-    .key i { width: 18px; height: 12px; border: 1px solid var(--line-strong); border-radius: 2px; background: var(--bg); }
-    .key .k-yes { background: var(--ink); }
-    .key .k-un { background: repeating-linear-gradient(135deg, var(--line-strong) 0 2px, transparent 2px 5px); }
-
-    .why { list-style: none; display: grid; gap: 1.15rem; }
+    figcaption { margin-top: 1rem; max-width: 66ch; color: var(--ink-2); font-size: 0.9375rem; }
+    .key { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; margin-bottom: 1.4rem; color: var(--ink-2); font-size: 0.875rem; }
+    .key span { display: inline-flex; align-items: center; gap: 0.5rem; }
+    .key i { width: 18px; height: 12px; border-radius: 3px; background: rgb(255 255 255 / 0.06); box-shadow: inset 0 0 0 1px var(--line-2); }
+    .key .k-yes { background: var(--accent); }
+    .why { list-style: none; display: grid; gap: 1.25rem; }
+    .why b { font-weight: 600; }
     .why p { margin-top: 0.2rem; color: var(--ink-2); font-size: 0.9375rem; }
-    .test .links { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
+    .section > .row { margin-top: 1.5rem; }
 
-    .origin { padding-block: clamp(3rem, 7vw, 5rem); }
-    .table-wrap { margin-top: 1.5rem; overflow-x: auto; }
+    .table-wrap { margin-top: 1.75rem; }
     table { width: 100%; border-collapse: collapse; text-align: left; }
-    th, td { padding: 0.85rem 1.5rem 0.85rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-    thead th { font-size: 0.875rem; font-weight: 550; color: var(--ink-2); border-bottom-color: var(--line-strong); }
-    tbody th { width: 20%; font-weight: 600; }
+    th, td { padding: 1rem 1.5rem 1rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+    thead th { color: var(--ink-2); font-size: 0.875rem; font-weight: 550; }
+    tbody th { width: 21%; font-weight: 650; }
     td { color: var(--ink-2); }
+    td:nth-child(2) { width: 38%; }
     td .source { display: flex; margin-bottom: 0.15rem; font-size: 0.9375rem; }
-    td:nth-child(2) { width: 40%; }
-
-    footer { border-top: 1px solid var(--line); padding-block: 1.5rem 2.5rem; color: var(--ink-2); font-size: 0.9375rem; }
+    footer { margin-top: clamp(3.5rem, 8vw, 6rem); padding-block: 1.5rem 2.5rem; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 0.9375rem; }
 
     @media (max-width: 860px) {
       .demos, .test-grid { grid-template-columns: minmax(0, 1fr); }
-      .demo--lead { grid-row: auto; }
+      .hero { display: flex; flex-direction: column-reverse; }
+      .hero-scene { position: relative; width: 100%; height: auto; aspect-ratio: 4 / 3; mask-image: linear-gradient(transparent, #000 22%); -webkit-mask-image: linear-gradient(transparent, #000 22%); }
+      .hero-text { min-height: 0; padding-block: 2.75rem 1rem; }
+      .hero h1 { max-width: 14ch; }
     }
     @media (max-width: 640px) {
-      .site-head nav { gap: 1.1rem; }
-      .intro p { font-size: 1.0625rem; }
-      /* The table becomes labelled blocks instead of scrolling sideways. */
       thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
       table, tbody, tr, th, td { display: block; }
       tbody tr { padding-block: 1rem; border-bottom: 1px solid var(--line); }
@@ -103,51 +110,54 @@
 <body>
   <a href="#main" class="skip-link">Skip to main content</a>
 
-  <header class="site-head wrap">
-    <a href="weview.html" class="wordmark">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="12" fill="currentColor"/><g fill="none" stroke="var(--bg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 19c8-8 20-8 28 0" stroke-dasharray="1 8"/><path d="M15 31h34M25 31v16c0 3-3 4-5.5 3M39 31v13.5c0 4 2.5 6 7 5"/></g></svg>
-      WeView
-    </a>
-    <nav aria-label="Main">
-      <a href="#demos">Demos</a>
-      <a href="#test">Test</a>
-      <a href="https://github.com/muhammadghiffari/weview">GitHub</a>
+  <header class="topbar">
+    <a href="weview.html" class="wordmark"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="15" fill="#0d1a24" stroke="#4dd9f2" stroke-opacity=".45" stroke-width="2"/><g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 20c8-9 22-9 30 0" stroke="#f5b84f" stroke-dasharray="1 8.5"/><path d="M15 32h34M25 32v15c0 3-3 4-5.5 3M39 32v12.5c0 4 2.5 6 7 5" stroke="#f3f6fc"/></g></svg><span>WeView</span></a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="weview.html" aria-current="page">Overview</a>
+      <a href="observatory-3d.html">Observatory 3D</a>
+      <a href="pose-fusion-weview.html">Webcam pose</a>
     </nav>
+    <div class="topbar-end"><a href="https://github.com/muhammadghiffari/weview">GitHub</a></div>
   </header>
 
+
   <main id="main">
-    <section class="intro wrap">
-      <h1>Can WiFi tell that someone is in the room?</h1>
-      <p>WeView is my fork of <a href="https://github.com/ruvnet/RuView">RuView</a>, an open-source WiFi sensing project. The demos show the idea in your browser, on simulated data. Then I tried it with a real sensor: one ESP32-S3 could not tell my room empty from occupied. Both are here.</p>
+    <section class="hero">
+      <div class="hero-scene" id="hero-scene">
+        <img src="assets/demo-observatory-3d.jpg" width="1280" height="848" alt="3D room with two simulated people drawn as glowing skeletons, a router and a sensor">
+      </div>
+      <div class="hero-text wrap">
+        <h1>Can WiFi tell that someone is in the room?</h1>
+        <p>WeView is my fork of <a href="https://github.com/ruvnet/RuView">RuView</a>, an open-source WiFi sensing project. Explore the idea in a simulated room, then see what happened when I tried it with a real sensor in mine.</p>
+        <div class="row">
+          <a class="btn btn--primary" href="observatory-3d.html">Open the 3D room</a>
+          <a class="btn" href="#test">See the real test</a>
+        </div>
+        <span class="source source--sim">The scene shown here is simulated</span>
+      </div>
     </section>
 
-    <section id="demos" class="wrap" aria-labelledby="demos-title">
-      <h2 id="demos-title">Demos</h2>
-      <p class="lede">No WiFi hardware is involved: all sensing data is simulated. Camera images are processed in your browser and are not uploaded.</p>
+    <section id="demos" class="section wrap" aria-labelledby="demos-title">
+      <h2 id="demos-title">Two more demos</h2>
+      <p class="lede">No WiFi hardware is involved in any of the browser demos: their sensing data is simulated. Camera images are processed in your browser and are not uploaded.</p>
       <div class="demos">
-        <article class="demo demo--lead">
-          <img src="assets/demo-observatory-3d.jpg" width="1280" height="848" alt="3D room with two simulated people walking and an amber signal field on the floor">
-          <h3><a href="observatory-3d.html">Observatory 3D</a></h3>
-          <p>Walk around a room while simulated people move, sleep or fall, and watch the readings a sensor might give. It can also show a sensing server running on your own machine.</p>
-        </article>
         <article class="demo">
           <img src="assets/demo-pose.jpg" width="960" height="540" loading="lazy" alt="Dashed amber skeleton labelled as a simulated WiFi pose">
-          <h3><a href="pose-fusion-weview.html">Webcam pose</a></h3>
-          <p>Your pose from the webcam, beside the pose a WiFi sensor would have to produce.</p>
+          <div><h3><a href="pose-fusion-weview.html">Webcam pose</a></h3>
+          <p>Your pose from the webcam, beside the pose a WiFi sensor would have to produce.</p></div>
         </article>
         <article class="demo">
           <img src="assets/demo-observatory-2d.jpg" width="960" height="540" loading="lazy" alt="RuView's original observatory with a wireframe figure">
-          <h3><a href="observatory.html">Observatory, original</a></h3>
-          <p>RuView's own observatory page, kept for comparison.</p>
+          <div><h3><a href="observatory.html">Observatory, original</a></h3>
+          <p>RuView's own observatory page, kept for comparison.</p></div>
         </article>
       </div>
     </section>
 
-    <section id="test" class="test" aria-labelledby="test-title">
-      <div class="wrap">
-        <h2 id="test-title">One sensor, one room, nine minutes</h2>
-        <p class="lede">On 22 December 2026 I ran RuView's two presence detectors after an empty-room calibration. I stayed in the room for seven and a half minutes, then left. Neither one noticed.</p>
-        <div class="test-grid">
+    <section id="test" class="section wrap" aria-labelledby="test-title">
+      <h2 id="test-title">In my room, with one sensor, it could not</h2>
+      <p class="lede">On 22 December 2026 I ran RuView's two presence detectors on one ESP32-S3 after an empty-room calibration. I stayed in the room for seven and a half minutes, then left. Neither one noticed.</p>
+      <div class="test-grid">
           <figure>
             <div class="key" aria-hidden="true">
               <span><i class="k-yes"></i>person</span>
@@ -179,15 +189,14 @@
               <li><b>The other averages movement away</b><p>It averages 50 frames before looking for a change.</p></li>
             </ol>
           </div>
-        </div>
-        <div class="links">
-          <a class="btn btn--primary" href="https://github.com/muhammadghiffari/weview/blob/main/docs/fork/csi-stream-findings.md">Read the findings</a>
-          <a class="btn" href="https://github.com/muhammadghiffari/weview/tree/main/docs/fork/eval/runs">Recordings and labels</a>
-        </div>
+      </div>
+      <div class="row">
+        <a class="btn btn--primary" href="https://github.com/muhammadghiffari/weview/blob/main/docs/fork/csi-stream-findings.md">Read the findings</a>
+        <a class="btn" href="https://github.com/muhammadghiffari/weview/tree/main/docs/fork/eval/runs">Recordings and labels</a>
       </div>
     </section>
 
-    <section class="origin wrap" aria-labelledby="origin-title">
+    <section class="section wrap" aria-labelledby="origin-title">
       <h2 id="origin-title">What is real, and who made it</h2>
       <div class="table-wrap">
         <table>
@@ -206,5 +215,21 @@
   <footer>
     <p class="wrap">WeView is a fork of <a href="https://github.com/ruvnet/RuView">RuView</a> by ruvnet and contributors. MIT License.</p>
   </footer>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module">
+    // The picture is the fallback: it stays if anything here cannot run.
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      import('./observatory/js/hero-scene.js')
+        .then(m => m.startHeroScene(document.getElementById('hero-scene')))
+        .catch(e => console.warn('Live scene not available:', e.message));
+    }
+  </script>
 </body>
 </html>
