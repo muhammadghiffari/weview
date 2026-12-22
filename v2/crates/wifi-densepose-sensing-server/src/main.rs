@@ -7111,11 +7111,16 @@ fn update_room_person_count(
     };
     let count = aggregate_person_count(activity_count, &state.node_states, now).max(1);
     state.prev_person_count = count; // stays CSI-only
-    let hint = state
-        .camera_hint
-        .filter(|(_, _, expiry)| now < *expiry)
-        .map(|(people, confidence, _)| (people, confidence));
-    apply_camera_hint(count, hint).max(1)
+    apply_camera_hint(count, active_camera_hint(state.camera_hint, now)).max(1)
+}
+
+/// WeView: the stored camera hint as `(count, confidence)` while it is unexpired.
+fn active_camera_hint(
+    hint: Option<(usize, f64, std::time::Instant)>,
+    now: std::time::Instant,
+) -> Option<(usize, f64)> {
+    hint.filter(|(_, _, expiry)| now < *expiry)
+        .map(|(people, confidence, _)| (people, confidence))
 }
 
 /// WeView: combine the CSI count with a recent `(count, confidence)` camera hint.
@@ -7130,19 +7135,27 @@ fn apply_camera_hint(csi_count: usize, hint: Option<(usize, f64)>) -> usize {
     }
 }
 
+/// WeView: how long a camera hint stays in effect after it is posted.
+const CAMERA_HINT_TTL: Duration = Duration::from_secs(2);
+
+/// WeView: body of `POST /api/v1/camera-hint`. Both fields are required, so a
+/// malformed body is rejected (422) instead of being read as "0 people".
+/// Unknown fields, such as the dashboard's `source`, are ignored.
+#[derive(Debug, Deserialize)]
+struct CameraHintBody {
+    person_count: u64,
+    confidence: f64,
+}
+
 /// WeView: `POST /api/v1/camera-hint`, a browser-side person count kept for 2 s.
 /// Sits under `/api/v1`, so `RUVIEW_API_TOKEN` protects it when set.
 async fn camera_hint_endpoint(
     State(state): State<SharedState>,
-    Json(body): Json<serde_json::Value>,
+    Json(body): Json<CameraHintBody>,
 ) -> Json<serde_json::Value> {
-    let people = body.get("person_count").and_then(|v| v.as_u64()).unwrap_or(0).min(3) as usize;
-    let confidence = body
-        .get("confidence")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(0.0)
-        .clamp(0.0, 1.0);
-    let expiry = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let people = body.person_count.min(3) as usize;
+    let confidence = body.confidence.clamp(0.0, 1.0);
+    let expiry = std::time::Instant::now() + CAMERA_HINT_TTL;
     state.write().await.camera_hint = Some((people, confidence, expiry));
     Json(serde_json::json!({
         "success": true,
@@ -7152,7 +7165,11 @@ async fn camera_hint_endpoint(
 
 #[cfg(test)]
 mod camera_hint_tests {
-    use super::apply_camera_hint;
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use std::time::Instant;
+    use tower::ServiceExt;
 
     #[test]
     fn without_a_confident_hint_the_csi_count_is_unchanged() {
@@ -7164,6 +7181,124 @@ mod camera_hint_tests {
     fn confident_camera_wins_and_medium_confidence_is_weighted() {
         assert_eq!(apply_camera_hint(1, Some((2, 0.95))), 2);
         assert_eq!(apply_camera_hint(1, Some((3, 0.60))), 2);
+    }
+
+    #[test]
+    fn thresholds_are_exclusive() {
+        // Exactly 0.50 is ignored, exactly 0.80 is still only weighted.
+        assert_eq!(apply_camera_hint(3, Some((0, 0.50))), 3);
+        assert_eq!(apply_camera_hint(3, Some((0, 0.51))), 1); // 0*0.7 + 3*0.3 = 0.9
+        assert_eq!(apply_camera_hint(3, Some((0, 0.80))), 1);
+        assert_eq!(apply_camera_hint(3, Some((0, 0.81))), 0);
+    }
+
+    #[test]
+    fn weighted_count_rounds_to_nearest() {
+        assert_eq!(apply_camera_hint(0, Some((3, 0.6))), 2); // 2.1
+        assert_eq!(apply_camera_hint(1, Some((2, 0.6))), 2); // 1.7
+        assert_eq!(apply_camera_hint(3, Some((1, 0.6))), 2); // 1.6
+        assert_eq!(apply_camera_hint(2, Some((1, 0.6))), 1); // 1.3
+    }
+
+    #[test]
+    fn hint_expires() {
+        let now = Instant::now();
+        let expiry = now + CAMERA_HINT_TTL;
+        assert_eq!(active_camera_hint(None, now), None);
+        assert_eq!(active_camera_hint(Some((2, 0.9, expiry)), now), Some((2, 0.9)));
+        assert_eq!(active_camera_hint(Some((2, 0.9, expiry)), expiry), None);
+        assert_eq!(
+            active_camera_hint(Some((2, 0.9, expiry)), expiry + Duration::from_millis(1)),
+            None
+        );
+    }
+
+    fn hint_app(state: SharedState) -> Router {
+        Router::new()
+            .route("/api/v1/camera-hint", post(camera_hint_endpoint))
+            .with_state(state)
+    }
+
+    fn post_hint(body: &str) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri("/api/v1/camera-hint")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn endpoint_caps_count_clamps_confidence_and_sets_expiry() {
+        let state: SharedState = Arc::new(RwLock::new(AppStateInner::minimal()));
+        let before = Instant::now();
+        let resp = hint_app(state.clone())
+            .oneshot(post_hint(r#"{"person_count": 7, "confidence": 1.4, "source": "mediapipe"}"#))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 4096).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["accepted"]["person_count"], 3);
+        assert_eq!(json["accepted"]["confidence"], 1.0);
+
+        let (people, confidence, expiry) = state.read().await.camera_hint.unwrap();
+        assert_eq!((people, confidence), (3, 1.0));
+        assert!(expiry >= before + CAMERA_HINT_TTL);
+        assert!(expiry <= Instant::now() + CAMERA_HINT_TTL);
+    }
+
+    #[tokio::test]
+    async fn endpoint_rejects_incomplete_or_mistyped_bodies_without_touching_state() {
+        let state: SharedState = Arc::new(RwLock::new(AppStateInner::minimal()));
+        for body in [
+            r#"{"confidence": 0.9}"#,                     // count missing: used to mean 0 people
+            r#"{"person_count": 2}"#,                     // confidence missing
+            r#"{"person_count": -1, "confidence": 0.9}"#, // negative count
+            r#"{"person_count": 2.5, "confidence": 0.9}"#,
+            r#"{"person_count": "2", "confidence": 0.9}"#,
+        ] {
+            let resp = hint_app(state.clone()).oneshot(post_hint(body)).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        }
+        let resp = hint_app(state.clone()).oneshot(post_hint("{not json")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let not_json = Request::builder()
+            .method("POST")
+            .uri("/api/v1/camera-hint")
+            .header("content-type", "text/plain")
+            .body(Body::from("2"))
+            .unwrap();
+        let resp = hint_app(state.clone()).oneshot(not_json).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert!(state.read().await.camera_hint.is_none());
+    }
+
+    #[tokio::test]
+    async fn endpoint_requires_the_bearer_token_when_one_is_set() {
+        use wifi_densepose_sensing_server::bearer_auth::{require_bearer, AuthState};
+        let state: SharedState = Arc::new(RwLock::new(AppStateInner::minimal()));
+        let app = hint_app(state.clone()).layer(axum::middleware::from_fn_with_state(
+            AuthState::from_token("test-token"),
+            require_bearer,
+        ));
+        let body = r#"{"person_count": 1, "confidence": 0.9}"#;
+
+        let resp = app.clone().oneshot(post_hint(body)).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        let mut wrong = post_hint(body);
+        wrong
+            .headers_mut()
+            .insert("authorization", HeaderValue::from_static("Bearer nope"));
+        assert_eq!(app.clone().oneshot(wrong).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        assert!(state.read().await.camera_hint.is_none());
+
+        let mut right = post_hint(body);
+        right
+            .headers_mut()
+            .insert("authorization", HeaderValue::from_static("Bearer test-token"));
+        assert_eq!(app.oneshot(right).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(state.read().await.camera_hint.map(|h| h.0), Some(1));
     }
 }
 
@@ -7369,6 +7504,39 @@ mod room_person_count_tests {
             assert_eq!(update_room_person_count(&mut state, &classification, now, 0), 2);
             assert_eq!(state.prev_person_count, 2, "fallback updates room history too");
         }
+    }
+
+    #[test]
+    fn camera_hint_overrides_a_present_room_until_it_expires() {
+        let now = Instant::now();
+        let mut state = AppStateInner::minimal();
+        state.room_debounced_level = "present_still".to_string();
+        observe(&mut state, 1, edge(true, false, 2), now);
+        let inference = room(&state, now);
+        let classification = debounce_room_classification(&mut state, &inference);
+        assert!(classification.presence);
+        assert_eq!(update_room_person_count(&mut state, &classification, now, 0), 2);
+
+        state.camera_hint = Some((3, 0.95, now + CAMERA_HINT_TTL));
+        assert_eq!(update_room_person_count(&mut state, &classification, now, 0), 3);
+        assert_eq!(state.prev_person_count, 2, "room history stays CSI-only");
+        // A confident "0 people" cannot drop a present room below 1.
+        state.camera_hint = Some((0, 0.95, now + CAMERA_HINT_TTL));
+        assert_eq!(update_room_person_count(&mut state, &classification, now, 0), 1);
+        state.camera_hint = Some((3, 0.95, now));
+        assert_eq!(update_room_person_count(&mut state, &classification, now, 0), 2, "expired");
+    }
+
+    #[test]
+    fn camera_hint_cannot_create_presence_in_an_absent_room() {
+        let now = Instant::now();
+        let mut state = AppStateInner::minimal();
+        observe(&mut state, 1, edge(false, false, 0), now);
+        state.camera_hint = Some((3, 0.95, now + CAMERA_HINT_TTL));
+        let inference = room(&state, now);
+        let classification = debounce_room_classification(&mut state, &inference);
+        assert!(!classification.presence);
+        assert_eq!(update_room_person_count(&mut state, &classification, now, 0), 0);
     }
 
     #[test]
