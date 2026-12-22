@@ -203,13 +203,19 @@ def evaluate(rows: List[dict], labels: List[Label], margin: float = 0.0,
         "intervals": intervals,
     }
     if not pairs:
-        report.update(exact_accuracy=None, presence_accuracy=None, mae=None,
-                      mean_error=None, confusion={}, per_count={})
+        report.update(exact_accuracy=None, baseline_count=None, baseline_accuracy=None,
+                      presence_accuracy=None, mae=None, mean_error=None, confusion={},
+                      per_count={})
         return report
 
     n = len(pairs)
     errors = [p - t for t, p, _ in pairs]
     report["exact_accuracy"] = _rate(sum(e == 0 for e in errors), n)
+    # Baseline: always answer the most common labelled count (ties: the smaller).
+    truths = [t for t, _, _ in pairs]
+    baseline = max(sorted(set(truths)), key=truths.count)
+    report["baseline_count"] = baseline
+    report["baseline_accuracy"] = _rate(truths.count(baseline), n)
     report["presence_accuracy"] = _rate(sum((t > 0) == present for t, _, present in pairs), n)
     report["mae"] = round(sum(abs(e) for e in errors) / n, 4)
     report["mean_error"] = round(sum(errors) / n, 4)
@@ -265,7 +271,8 @@ def format_report(report: dict) -> str:
         lines.append("nothing to score: no labelled row has a count")
         return "\n".join(lines)
     lines += [
-        f"exact count accuracy: {_pct(report['exact_accuracy'])}",
+        f"exact count accuracy: {_pct(report['exact_accuracy'])} "
+        f"(always answering {report['baseline_count']}: {_pct(report['baseline_accuracy'])})",
         f"presence accuracy (0 vs >0): {_pct(report['presence_accuracy'])}",
         f"mean absolute error: {report['mae']} people (mean signed error {report['mean_error']:+})",
         "",

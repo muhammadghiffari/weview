@@ -234,6 +234,8 @@ class EvaluateTest(unittest.TestCase):
         report = ev.evaluate(rows, ev.parse_labels(LABELS), interval=1)
         self.assertEqual((report["rows_labelled"], report["rows_scored"]), (5, 5))
         self.assertEqual(report["exact_accuracy"], 0.4)
+        # labels 0,0,1,1,2: tie between 0 and 1, the smaller wins
+        self.assertEqual((report["baseline_count"], report["baseline_accuracy"]), (0, 0.4))
         self.assertEqual(report["presence_accuracy"], 0.8)
         self.assertEqual(report["mae"], 0.8)
         self.assertEqual(report["mean_error"], 0.8)
@@ -339,7 +341,7 @@ class EvaluateTest(unittest.TestCase):
     def test_text_report_has_confusion_table(self):
         report = ev.evaluate(full_run(), ev.parse_labels(LABELS))
         text = ev.format_report(report)
-        self.assertIn("exact count accuracy: 100.0%", text)
+        self.assertIn("exact count accuracy: 100.0% (always answering 0: 33.3%)", text)
         self.assertIn("label      0      1      2     3+", text)
 
 
