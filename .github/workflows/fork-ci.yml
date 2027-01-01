@@ -27,7 +27,7 @@ jobs:
       # v2/rust-toolchain.toml pins the Rust version; install it explicitly
       # because newer rustup no longer does that on the first cargo call.
       - run: rustup toolchain install 1.94 --profile minimal
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -50,7 +50,7 @@ jobs:
           submodules: true
       - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libudev-dev libssl-dev
       - run: rustup toolchain install 1.94 --profile minimal
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
